@@ -81,10 +81,14 @@
     <string name="settings_sync_description">Associa un altro dispositivo e sincronizza le transazioni.</string>
     <string name="settings_title">Impostazioni</string>
     <string name="start_create_transaction">Inizia a creare transazioni per tracciarle e analizzarle.</string>
+    <string name="sync_accept">Accetta</string>
     <string name="sync_bluetooth_disabled">Attiva il Bluetooth per sincronizzare</string>
     <string name="sync_bluetooth_unavailable">Il Bluetooth non è disponibile su questo dispositivo</string>
     <string name="sync_cancel">Annulla</string>
+    <string name="sync_close">Chiudi</string>
+    <string name="sync_code">Codice %1$s</string>
     <string name="sync_connecting">Connessione in corso</string>
+    <string name="sync_decline">Rifiuta</string>
     <string name="sync_declined">L'altro dispositivo ha rifiutato</string>
     <string name="sync_device_type_desktop">Computer</string>
     <string name="sync_device_type_mobile">Telefono</string>
@@ -95,6 +99,7 @@
     <string name="sync_document_invalid">Questo codice di sincronizzazione non è valido</string>
     <string name="sync_error_generic">Qualcosa è andato storto durante la sincronizzazione</string>
     <string name="sync_error_incompatible">Quel dispositivo usa una versione diversa dell'app</string>
+    <string name="sync_error_not_close_enough">I dispositivi non sono abbastanza vicini. Avvicinali e riprova.</string>
     <string name="sync_error_unauthenticated">Quel dispositivo non è associato a questo</string>
     <string name="sync_error_unavailable">Nessun dispositivo vicino trovato</string>
     <string name="sync_export_document">Copia codice di sincronizzazione</string>
@@ -102,10 +107,11 @@
     <string name="sync_import_code_placeholder">Incolla il codice di sincronizzazione</string>
     <string name="sync_import_document">Incolla codice di sincronizzazione</string>
     <string name="sync_incoming_description">%1$s vuole sincronizzarsi con questo dispositivo</string>
-    <string name="sync_incoming_detail">Sta inviando %1$d transazioni</string>
+    <string name="sync_incoming_exchange">Anche le tue transazioni verranno condivise.</string>
     <string name="sync_incoming_title">Richiesta di sincronizzazione</string>
     <string name="sync_incoming_verify">Verifica che questo codice corrisponda su entrambi i dispositivi</string>
     <string name="sync_incompatible">Quel dispositivo usa una versione diversa dell'app</string>
+    <string name="sync_keep_nearby">Tieni entrambi i dispositivi vicini.</string>
     <string name="sync_merging">Unione dei dati</string>
     <string name="sync_nearby_empty">Nessun dispositivo. Lascia questa schermata aperta.</string>
     <string name="sync_nearby_scan">Cerca dispositivi vicini</string>
@@ -118,7 +124,7 @@
     <string name="sync_pair_code_title">Codice di associazione</string>
     <string name="sync_pair_copy_code">Copia il codice di associazione</string>
     <string name="sync_pair_device">Associa un altro dispositivo</string>
-    <string name="sync_pair_hint">Apri questa schermata su entrambi i dispositivi. Su uno dei due, cerca l'altro qui sotto.</string>
+    <string name="sync_pair_hint">Apri questa schermata su entrambi i dispositivi e tienili vicini.</string>
     <string name="sync_pair_prompt_message">%1$s vuole associarsi a questo dispositivo.</string>
     <string name="sync_pair_prompt_title">Conferma associazione</string>
     <string name="sync_paired_with">Dispositivo associato</string>
@@ -129,12 +135,11 @@
     <string name="sync_permission_title">Autorizzazione necessaria</string>
     <string name="sync_scanning">Ricerca dei dispositivi vicini</string>
     <string name="sync_start">Sincronizza ora</string>
-    <string name="sync_step_find">Trovalo qui sotto e tocca Associa</string>
+    <string name="sync_step_find">Tocca Cerca dispositivi vicini, poi Associa</string>
     <string name="sync_step_open">Apri Sincronizzazione locale sull'altro dispositivo</string>
     <string name="sync_success">Sincronizzazione completata</string>
-    <string name="sync_success_detail">Ricevute %1$d, applicate %2$d</string>
     <string name="sync_title">Sincronizzazione locale</string>
-    <string name="sync_transferring">Trasferimento delle transazioni</string>
+    <string name="sync_transferring">Sincronizzazione delle transazioni</string>
     <string name="sync_unauthenticated">Quel dispositivo non è collegato a questo</string>
     <string name="sync_unavailable">Nessun dispositivo vicino trovato</string>
     <string name="sync_unpair">Dissocia il dispositivo</string>
@@ -150,6 +155,14 @@
     <string name="transaction_read_only_note">Creata su un altro dispositivo. Puoi visualizzarla qui, ma solo quel dispositivo può modificarla o eliminarla.</string>
     <string name="transaction_type">Tipologia</string>
     <string name="transactions">Transazioni</string>
+    <plurals name="sync_incoming_shared">
+        <item quantity="one">Ha %1$d transazione da condividere</item>
+        <item quantity="other">Ha %1$d transazioni da condividere</item>
+    </plurals>
+    <plurals name="sync_success_added">
+        <item quantity="one">Aggiunta %1$d nuova transazione</item>
+        <item quantity="other">Aggiunte %1$d nuove transazioni</item>
+    </plurals>
     <plurals name="transactions_label">
         <item quantity="one">transazione</item>
         <item quantity="other">transazioni</item>

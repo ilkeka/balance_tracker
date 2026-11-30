@@ -1,7 +1,6 @@
 package me.ilker.sync.views
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
@@ -50,7 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -74,9 +72,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.back
+import me.ilker.balance_tracker.resources.sync_accept
 import me.ilker.balance_tracker.resources.sync_bluetooth_unavailable
 import me.ilker.balance_tracker.resources.sync_cancel
+import me.ilker.balance_tracker.resources.sync_close
+import me.ilker.balance_tracker.resources.sync_code
 import me.ilker.balance_tracker.resources.sync_connecting
+import me.ilker.balance_tracker.resources.sync_decline
 import me.ilker.balance_tracker.resources.sync_declined
 import me.ilker.balance_tracker.resources.sync_device_type_desktop
 import me.ilker.balance_tracker.resources.sync_device_type_mobile
@@ -84,6 +86,7 @@ import me.ilker.balance_tracker.resources.sync_device_type_web
 import me.ilker.balance_tracker.resources.sync_document_created
 import me.ilker.balance_tracker.resources.sync_document_hint
 import me.ilker.balance_tracker.resources.sync_error_generic
+import me.ilker.balance_tracker.resources.sync_error_not_close_enough
 import me.ilker.balance_tracker.resources.sync_error_unavailable
 import me.ilker.balance_tracker.resources.sync_error_unauthenticated
 import me.ilker.balance_tracker.resources.sync_export_document
@@ -91,10 +94,12 @@ import me.ilker.balance_tracker.resources.sync_failed
 import me.ilker.balance_tracker.resources.sync_import_code_placeholder
 import me.ilker.balance_tracker.resources.sync_import_document
 import me.ilker.balance_tracker.resources.sync_incoming_description
-import me.ilker.balance_tracker.resources.sync_incoming_detail
+import me.ilker.balance_tracker.resources.sync_incoming_exchange
+import me.ilker.balance_tracker.resources.sync_incoming_shared
 import me.ilker.balance_tracker.resources.sync_incoming_title
 import me.ilker.balance_tracker.resources.sync_incoming_verify
 import me.ilker.balance_tracker.resources.sync_incompatible
+import me.ilker.balance_tracker.resources.sync_keep_nearby
 import me.ilker.balance_tracker.resources.sync_merging
 import me.ilker.balance_tracker.resources.sync_nearby_empty
 import me.ilker.balance_tracker.resources.sync_nearby_scan
@@ -115,7 +120,7 @@ import me.ilker.balance_tracker.resources.sync_start
 import me.ilker.balance_tracker.resources.sync_step_find
 import me.ilker.balance_tracker.resources.sync_step_open
 import me.ilker.balance_tracker.resources.sync_success
-import me.ilker.balance_tracker.resources.sync_success_detail
+import me.ilker.balance_tracker.resources.sync_success_added
 import me.ilker.balance_tracker.resources.sync_title
 import me.ilker.balance_tracker.resources.sync_transferring
 import me.ilker.balance_tracker.resources.sync_unpair
@@ -131,6 +136,7 @@ import me.ilker.sync.SyncPhase
 import me.ilker.sync.SyncState
 import me.ilker.sync.clipboard.rememberCopyToClipboard
 import me.ilker.sync.protocol.DeviceType
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private val HeroShape = RoundedCornerShape(28.dp)
@@ -210,7 +216,11 @@ internal fun SyncLoadedView(
             verticalArrangement = Arrangement.spacedBy(CardSpacing)
         ) {
             item(key = "status") {
-                StatusCard(state = state, onSync = onSync)
+                StatusCard(
+                    state = state,
+                    onSync = onSync,
+                    onDiscover = onDiscover
+                )
             }
 
             state.outcome?.let { outcome ->
@@ -221,11 +231,17 @@ internal fun SyncLoadedView(
 
             when {
                 state.isSyncing -> item(key = "busy") {
-                    SyncProgressCard(phase = state.phase)
+                    SyncProgressCard(
+                        phase = state.phase,
+                        showNearbyHint = state.liveSyncSupported
+                    )
                 }
 
                 state.isPairing -> item(key = "busy") {
-                    SyncProgressCard(phase = SyncPhase.Connecting)
+                    SyncProgressCard(
+                        phase = SyncPhase.Connecting,
+                        showNearbyHint = state.liveSyncSupported
+                    )
                 }
 
                 !state.paired && !state.isPairingInProgress -> {
@@ -234,6 +250,7 @@ internal fun SyncLoadedView(
                             NearbySection(
                                 state = state,
                                 paired = false,
+                                showScanAction = false,
                                 onDiscover = onDiscover,
                                 onStopDiscovering = onStopDiscovering,
                                 onSelectDevice = onSelectDevice,
@@ -259,6 +276,7 @@ internal fun SyncLoadedView(
                             NearbySection(
                                 state = state,
                                 paired = true,
+                                showScanAction = true,
                                 onDiscover = onDiscover,
                                 onStopDiscovering = onStopDiscovering,
                                 onSelectDevice = onSelectDevice,
@@ -306,7 +324,11 @@ internal fun SyncLoadedView(
  * of the Bluetooth flow instead of a bare action list.
  */
 @Composable
-private fun StatusCard(state: SyncState, onSync: () -> Unit) {
+private fun StatusCard(
+    state: SyncState,
+    onSync: () -> Unit,
+    onDiscover: () -> Unit
+) {
     val linked = state.linkedDevice
     val isPaired = state.paired
     val isCodeReady = !isPaired && state.isPairingInProgress
@@ -396,7 +418,10 @@ private fun StatusCard(state: SyncState, onSync: () -> Unit) {
                     ) {
                         MetaPill(
                             icon = Icons.Rounded.Fingerprint,
-                            text = device.fingerprint.uppercase(),
+                            text = stringResource(
+                                Res.string.sync_code,
+                                device.fingerprint.uppercase()
+                            ),
                             containerColor = contentColor.copy(alpha = 0.08f),
                             contentColor = contentColor
                         )
@@ -436,7 +461,9 @@ private fun StatusCard(state: SyncState, onSync: () -> Unit) {
             if (isPaired && linked != null && !state.isSyncing && !state.isPairing) {
                 Button(
                     onClick = onSync,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ActionHeight)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Sync,
@@ -445,6 +472,32 @@ private fun StatusCard(state: SyncState, onSync: () -> Unit) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(Res.string.sync_start))
+                }
+            }
+
+            // Put the first action in the hero instead of making the user scroll to the picker.
+            // The picker then becomes purely the place where results appear.
+            if (!isPaired &&
+                state.liveSyncSupported &&
+                !state.isDiscovering &&
+                state.nearbyDevices.isEmpty() &&
+                !state.isPairing &&
+                !state.isPairingInProgress &&
+                !state.isSyncing
+            ) {
+                Button(
+                    onClick = onDiscover,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ActionHeight)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.sync_nearby_scan))
                 }
             }
         }
@@ -547,6 +600,7 @@ private fun MetaPill(
 private fun NearbySection(
     state: SyncState,
     paired: Boolean,
+    showScanAction: Boolean,
     onDiscover: () -> Unit,
     onStopDiscovering: () -> Unit,
     onSelectDevice: (String) -> Unit,
@@ -586,22 +640,24 @@ private fun NearbySection(
             if (state.isDiscovering) {
                 SearchingRow(onStopDiscovering = onStopDiscovering)
             } else if (state.nearbyDevices.isEmpty()) {
-                FilledTonalButton(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(SmallActionHeight),
-                    onClick = onDiscover,
-                    shape = ActionShape
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.BluetoothSearching,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (showScanAction) {
+                    FilledTonalButton(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(SmallActionHeight),
+                        onClick = onDiscover,
+                        shape = ActionShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
 
-                    Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(8.dp))
 
-                    Text(stringResource(Res.string.sync_nearby_scan))
+                        Text(stringResource(Res.string.sync_nearby_scan))
+                    }
                 }
             } else {
                 TextButton(
@@ -702,7 +758,7 @@ private fun EmptyNearby() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.BluetoothSearching,
+                imageVector = Icons.AutoMirrored.Rounded.BluetoothSearching,
                 contentDescription = null,
                 modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -845,16 +901,14 @@ private fun SyncNowButton(deviceAlias: String, onClick: () -> Unit) {
 
 @Composable
 private fun UnpairButton(onUnpair: () -> Unit) {
-    OutlinedButton(
+    TextButton(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
         onClick = onUnpair,
-        shape = ActionShape,
-        colors = ButtonDefaults.outlinedButtonColors(
+        colors = ButtonDefaults.textButtonColors(
             contentColor = MaterialTheme.colorScheme.error
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        )
     ) {
         Icon(
             imageVector = Icons.Rounded.LinkOff,
@@ -869,7 +923,10 @@ private fun UnpairButton(onUnpair: () -> Unit) {
 }
 
 @Composable
-private fun SyncProgressCard(phase: SyncPhase?) {
+private fun SyncProgressCard(
+    phase: SyncPhase?,
+    showNearbyHint: Boolean
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
@@ -911,6 +968,14 @@ private fun SyncProgressCard(phase: SyncPhase?) {
                     .clip(CircleShape),
                 color = MaterialTheme.colorScheme.primary
             )
+
+            if (showNearbyHint) {
+                Text(
+                    text = stringResource(Res.string.sync_keep_nearby),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -1044,11 +1109,23 @@ internal fun IncomingRequestDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(Res.string.sync_incoming_description, request.device.alias))
-                Text(
-                    text = stringResource(Res.string.sync_incoming_detail, request.transactionCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = pluralStringResource(
+                            Res.plurals.sync_incoming_shared,
+                            request.transactionCount,
+                            request.transactionCount
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(Res.string.sync_incoming_exchange),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 VerificationCode(code = request.verifyCode)
 
@@ -1061,12 +1138,12 @@ internal fun IncomingRequestDialog(
         },
         confirmButton = {
             Button(onClick = onAccept) {
-                Text(stringResource(Res.string.sync_start))
+                Text(stringResource(Res.string.sync_accept))
             }
         },
         dismissButton = {
             TextButton(onClick = onReject) {
-                Text(stringResource(Res.string.sync_cancel))
+                Text(stringResource(Res.string.sync_decline))
             }
         }
     )
@@ -1181,7 +1258,7 @@ internal fun PairingCodeDialog(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onDismiss
             ) {
-                Text(stringResource(Res.string.sync_cancel))
+                Text(stringResource(Res.string.sync_close))
             }
         }
     }
@@ -1247,7 +1324,11 @@ private fun OutcomeCard(outcome: SyncOutcome) {
         is SyncOutcome.Merged -> OutcomeVisuals(
             icon = Icons.Rounded.CheckCircle,
             title = stringResource(Res.string.sync_success),
-            detail = stringResource(Res.string.sync_success_detail, outcome.received, outcome.applied),
+            detail = pluralStringResource(
+                Res.plurals.sync_success_added,
+                outcome.applied,
+                outcome.applied
+            ),
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
         )
@@ -1334,6 +1415,7 @@ internal fun SyncFailure.message(): String = when (this) {
     SyncFailure.Incompatible -> stringResource(Res.string.sync_incompatible)
     SyncFailure.BluetoothUnusable -> stringResource(Res.string.sync_bluetooth_unavailable)
     SyncFailure.NoDevicesNearby -> stringResource(Res.string.sync_error_unavailable)
+    SyncFailure.DevicesNotCloseEnough -> stringResource(Res.string.sync_error_not_close_enough)
     SyncFailure.UnreadableCode -> stringResource(Res.string.sync_unreadable_code)
     SyncFailure.Transport,
     SyncFailure.Unknown -> stringResource(Res.string.sync_error_generic)

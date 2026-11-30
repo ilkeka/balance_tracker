@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
@@ -203,7 +204,7 @@ private class AndroidBleSyncLink(
     @SuppressLint("MissingPermission")
     override suspend fun connectTo(deviceId: String): SyncTransport {
         val remote = runCatching { adapter.getRemoteDevice(deviceId) }.getOrNull()
-            ?: throw SyncTransportException.Unavailable("that device is no longer reachable")
+            ?: throw SyncTransportException.NotReachable("that device is no longer reachable")
 
         return ClientBleTransport(context = context, remote = remote).also { it.connect() }
     }
@@ -824,7 +825,7 @@ private class ClientBleTransport(
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         connected.completeExceptionally(
-                            SyncTransportException.Failed("the connection failed with status $status")
+                            SyncTransportException.NotReachable("the connection failed with status $status")
                         )
                     } else if (!gatt.discoverServices()) {
                         connected.completeExceptionally(
@@ -836,7 +837,7 @@ private class ClientBleTransport(
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (!connected.isCompleted) {
                         connected.completeExceptionally(
-                            SyncTransportException.Failed("the connection dropped while connecting")
+                            SyncTransportException.NotReachable("the connection dropped while connecting")
                         )
                     }
                     inbound.close(SyncTransportException.Disconnected("the peer disconnected"))
@@ -953,18 +954,25 @@ private class ClientBleTransport(
         if (gatt != null) return
 
         gatt = remote.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            ?: throw SyncTransportException.NotReachable("the peer could not be reached")
 
-        runCatching {
+        try {
             withTimeout(ConnectionTimeoutMillis) { connected.await() }
             // The MTU is an optimisation, not a requirement. If the stack never reports it, the
             // default-sized chunks are still valid.
             withTimeoutOrNull(MtuNegotiationTimeoutMillis) { negotiatedMtu.await() }
-        }.onFailure {
+        } catch (timeout: TimeoutCancellationException) {
             close()
-            throw if (it is SyncTransportException) {
-                it
+            throw SyncTransportException.NotReachable("the peer did not answer in time")
+        } catch (cancellation: CancellationException) {
+            close()
+            throw cancellation
+        } catch (error: Throwable) {
+            close()
+            throw if (error is SyncTransportException) {
+                error
             } else {
-                SyncTransportException.Failed(it.message ?: "could not connect to that device")
+                SyncTransportException.Failed(error.message ?: "could not connect to that device")
             }
         }
     }

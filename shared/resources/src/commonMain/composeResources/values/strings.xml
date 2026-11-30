@@ -81,10 +81,14 @@
     <string name="settings_sync_description">Pair with another device and sync your transactions.</string>
     <string name="settings_title">Settings</string>
     <string name="start_create_transaction">Start creating transactions in order to track and analyze them.</string>
+    <string name="sync_accept">Accept</string>
     <string name="sync_bluetooth_disabled">Turn on Bluetooth to sync</string>
     <string name="sync_bluetooth_unavailable">Bluetooth is unavailable on this device</string>
     <string name="sync_cancel">Cancel</string>
+    <string name="sync_close">Close</string>
+    <string name="sync_code">Code %1$s</string>
     <string name="sync_connecting">Connecting</string>
+    <string name="sync_decline">Decline</string>
     <string name="sync_declined">The other device declined</string>
     <string name="sync_device_type_desktop">Computer</string>
     <string name="sync_device_type_mobile">Phone</string>
@@ -95,6 +99,7 @@
     <string name="sync_document_invalid">That sync code is not valid</string>
     <string name="sync_error_generic">Something went wrong while syncing</string>
     <string name="sync_error_incompatible">That device uses a different version of the app</string>
+    <string name="sync_error_not_close_enough">The devices are not close enough. Move them closer and try again.</string>
     <string name="sync_error_unauthenticated">That device is not paired with this one</string>
     <string name="sync_error_unavailable">No nearby device found</string>
     <string name="sync_export_document">Copy sync code</string>
@@ -102,10 +107,11 @@
     <string name="sync_import_code_placeholder">Paste the sync code</string>
     <string name="sync_import_document">Import sync code</string>
     <string name="sync_incoming_description">%1$s wants to sync with this device</string>
-    <string name="sync_incoming_detail">It is sending %1$d transactions</string>
+    <string name="sync_incoming_exchange">Your transactions will be shared too.</string>
     <string name="sync_incoming_title">Sync request</string>
     <string name="sync_incoming_verify">Check that this code matches on both devices</string>
     <string name="sync_incompatible">That device uses a different version of the app</string>
+    <string name="sync_keep_nearby">Keep both devices close together.</string>
     <string name="sync_merging">Merging</string>
     <string name="sync_nearby_empty">No devices yet. Keep this screen open.</string>
     <string name="sync_nearby_scan">Look for nearby devices</string>
@@ -118,7 +124,7 @@
     <string name="sync_pair_code_title">Pairing code</string>
     <string name="sync_pair_copy_code">Copy pairing code</string>
     <string name="sync_pair_device">Pair with another device</string>
-    <string name="sync_pair_hint">Open this screen on both devices. On one of them, look for the other below.</string>
+    <string name="sync_pair_hint">Open this screen on both devices and keep them close.</string>
     <string name="sync_pair_prompt_message">%1$s wants to pair with this device.</string>
     <string name="sync_pair_prompt_title">Confirm pairing</string>
     <string name="sync_paired_with">Paired device</string>
@@ -129,12 +135,11 @@
     <string name="sync_permission_title">Permission needed</string>
     <string name="sync_scanning">Looking for nearby devices</string>
     <string name="sync_start">Sync now</string>
-    <string name="sync_step_find">Find it below and tap Pair</string>
+    <string name="sync_step_find">Tap Look for nearby devices, then Pair</string>
     <string name="sync_step_open">Open Local sync on the other device</string>
     <string name="sync_success">Sync complete</string>
-    <string name="sync_success_detail">Received %1$d, applied %2$d</string>
     <string name="sync_title">Local sync</string>
-    <string name="sync_transferring">Transferring your transactions</string>
+    <string name="sync_transferring">Syncing transactions</string>
     <string name="sync_unauthenticated">That device is not paired with this one</string>
     <string name="sync_unavailable">No nearby device found</string>
     <string name="sync_unpair">Unpair device</string>
@@ -150,6 +155,14 @@
     <string name="transaction_read_only_note">Created on another device. You can view it here, but only that device can edit or delete it.</string>
     <string name="transaction_type">Transaction type</string>
     <string name="transactions">Transactions</string>
+    <plurals name="sync_incoming_shared">
+        <item quantity="one">It has %1$d transaction to share</item>
+        <item quantity="other">It has %1$d transactions to share</item>
+    </plurals>
+    <plurals name="sync_success_added">
+        <item quantity="one">Added %1$d new transaction</item>
+        <item quantity="other">Added %1$d new transactions</item>
+    </plurals>
     <plurals name="transactions_label">
         <item quantity="one">transaction</item>
         <item quantity="other">transactions</item>
