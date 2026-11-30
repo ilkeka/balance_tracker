@@ -759,12 +759,18 @@ class SyncManager(
             return
         }
 
-        // A picker row already describes a reachable peer. When there is none, the stored pairing
-        // is enough to find it: the user should not have to scan and select a device they already
-        // paired with.
-        val nearby = state.selectedDeviceId?.let { selected ->
-            state.nearbyDevices.firstOrNull { it.id == selected }
-        } ?: state.nearbyDevices.firstOrNull()
+        // A linked peer is always found by its advertised fingerprint. Its BLE address rotates, so
+        // reusing a picker row from an earlier session can point at an address that no longer
+        // exists. Only an out-of-band pairing, which has no linked device yet, falls back to the
+        // row the user picked.
+        val linked = state.linkedDevice
+        val selected = if (linked == null) {
+            state.selectedDeviceId?.let { id ->
+                state.nearbyDevices.firstOrNull { it.id == id }
+            }
+        } else {
+            null
+        }
 
         scope.launch {
             stopScanning()
@@ -777,9 +783,15 @@ class SyncManager(
                 return@launch
             }
 
-            val device = nearby ?: findLinkedPeer(current)
+            val device = if (linked != null) findLinkedPeer(current) else selected
             if (device == null) {
-                fail(SyncDiscoveryException.Unavailable(SyncUnavailableReason.NoDevicesNearby))
+                fail(
+                    if (linked != null) {
+                        SyncFailure.DevicesNotCloseEnough
+                    } else {
+                        SyncFailure.NoDevicesNearby
+                    }
+                )
                 return@launch
             }
 
@@ -920,10 +932,7 @@ class SyncManager(
             is SyncImportResult.Merged -> if (result.stats.applied == 0) {
                 SyncOutcome.UpToDate
             } else {
-                SyncOutcome.Merged(
-                    received = snapshot.transactions.size - result.stats.ignored,
-                    applied = result.stats.applied
-                )
+                SyncOutcome.Merged(applied = result.stats.applied)
             }
 
             SyncImportResult.SameDevice -> SyncOutcome.UpToDate
@@ -1065,12 +1074,14 @@ class SyncManager(
         currentState.update { it.copy(isSyncing = true, phase = phase, outcome = null) }
     }
 
-    private fun fail(throwable: Throwable) {
+    private fun fail(throwable: Throwable) = fail(throwable.toSyncFailure())
+
+    private fun fail(failure: SyncFailure) {
         currentState.update {
             it.copy(
                 isSyncing = false,
                 phase = null,
-                outcome = SyncOutcome.Failed(throwable.toSyncFailure())
+                outcome = SyncOutcome.Failed(failure)
             )
         }
         stopLinkIfScreenLeft()
@@ -1090,6 +1101,7 @@ class SyncManager(
             SyncUnavailableReason.NoDevicesNearby -> SyncFailure.NoDevicesNearby
         }
 
+        is SyncTransportException.NotReachable -> SyncFailure.DevicesNotCloseEnough
         is SyncTransportException -> SyncFailure.Transport
         is IllegalArgumentException -> SyncFailure.UnreadableCode
         else -> SyncFailure.Unknown
@@ -1153,7 +1165,7 @@ private const val PairingToSyncDelayMillis = 250L
 private const val PeerValidationScanMillis = 2_000L
 
 /** A paired peer is already advertising; this is long enough to catch it without feeling stuck. */
-private const val PairedSyncScanMillis = 10_000L
+private const val PairedSyncScanMillis = 15_000L
 
 /** A revocation is useful as soon as it is sent, so this window is deliberately brief. */
 private const val UnpairNotifyScanMillis = 3_000L

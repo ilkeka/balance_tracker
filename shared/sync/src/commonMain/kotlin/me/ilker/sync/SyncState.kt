@@ -25,6 +25,9 @@ enum class SyncFailure {
     /** The radio works but nothing matching this app advertised nearby. */
     NoDevicesNearby,
 
+    /** The paired device could not be reached; the two devices are probably too far apart. */
+    DevicesNotCloseEnough,
+
     /** A pasted pairing code that is not shaped like one, or whose embedded digest does not match. */
     UnreadableCode,
 
@@ -35,7 +38,7 @@ enum class SyncFailure {
 }
 
 sealed interface SyncOutcome {
-    data class Merged(val received: Int, val applied: Int) : SyncOutcome
+    data class Merged(val applied: Int) : SyncOutcome
     data object UpToDate : SyncOutcome
 
     /** The peer declined the request, so nothing moved in either direction. */

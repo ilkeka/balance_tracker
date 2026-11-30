@@ -83,6 +83,7 @@ internal interface SyncLink {
      * radio needs, so nothing above the transport has to know it is a Bluetooth address.
      *
      * @throws SyncTransportException.Unavailable when that device is no longer reachable.
+     * @throws SyncTransportException.NotReachable when it did not answer in time.
      */
     suspend fun connectTo(deviceId: String): SyncTransport
 
@@ -109,6 +110,11 @@ internal interface SyncLink {
 
 internal sealed class SyncTransportException(message: String) : Exception(message) {
     data class Unavailable(val reason: String) : SyncTransportException(reason) {
+        private fun readResolve(): Any = this
+    }
+
+    /** The peer did not answer in time, which usually means it moved out of range. */
+    data class NotReachable(val reason: String) : SyncTransportException(reason) {
         private fun readResolve(): Any = this
     }
 
