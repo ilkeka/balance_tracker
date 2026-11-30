@@ -1,0 +1,1 @@
+- Visualizza le grafiche delle transazioni separatamente.
