@@ -125,6 +125,16 @@ class TransactionCsvTest {
     }
 
     @Test
+    fun removedCategoriesImportAsOther() {
+        val contents = "date,amount,type,category,description\n" +
+            "01/02/2026,10.00,expense,children,\n"
+
+        val result = parsed(contents)
+
+        assertEquals(TransactionCategory.Predefined.Other, result.transactions.single().category)
+    }
+
+    @Test
     fun aCommaDecimalAmountIsAccepted() {
         val contents = "date,amount,type,category,description\n" +
             "01/02/2026,\"10,42\",expense,grocery,\n"

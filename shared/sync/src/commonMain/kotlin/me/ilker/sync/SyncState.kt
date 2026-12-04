@@ -51,11 +51,14 @@ sealed interface SyncOutcome {
  * A nearby device the user can pick, as advertised.
  *
  * [id] is the platform handle discovery produced and is never displayed; the rest is what the peer
- * chose to publish about itself.
+ * chose to publish about itself. [deviceId] is the stable identity from the advertisement: BLE
+ * addresses rotate, so the same phone can be reported under more than one address during a scan.
+ * The picker uses it to keep one row per physical device and to refresh that row's address.
  */
 @Serializable
 data class NearbyDevice(
     val id: String,
+    val deviceId: String,
     val alias: String,
     val model: String?,
     val type: DeviceType,
@@ -93,7 +96,11 @@ data class SyncState(
     val alias: String = "",
     val paired: Boolean = false,
     val linkedDevice: LinkedDevice? = null,
+    /** Epoch milliseconds of the last completed sync with [linkedDevice], or null if never. */
+    val lastSyncedAt: Long? = null,
     val liveSyncSupported: Boolean = false,
+    /** True while the paired screen is watching for, or accepting, an automatic sync. */
+    val isAutoSyncActive: Boolean = false,
     val isSyncing: Boolean = false,
     val phase: SyncPhase? = null,
     /** Set on targets without a radio while a one-time code is being shown for a document sync. */
@@ -117,12 +124,43 @@ sealed interface SyncIntent : Intent {
     data object Load : SyncIntent
 
     /**
+     * Re-reads the pairing without marking any surface visible.
+     *
+     * Sent at process start so the app learns whether a paired link already exists. It is what lets
+     * the Android background service be started for an install that was paired during an earlier
+     * run, before any screen has been opened.
+     */
+    data object Refresh : SyncIntent
+
+    /**
+     * Marks the background sync service as running.
+     *
+     * While this is set, automatic sync keeps the radio and its loop alive even when no screen is
+     * visible, which is what makes sync work while the app is in the background.
+     */
+    data object BackgroundStarted : SyncIntent
+
+    /** Marks the background sync service as no longer running. */
+    data object BackgroundStopped : SyncIntent
+
+    /**
      * Marks the sync screen as no longer visible.
      *
      * An active transfer keeps the link alive so it can finish in the background, while an idle
      * screen stops advertising immediately.
      */
     data object ScreenLeft : SyncIntent
+
+    /**
+     * Marks the home screen as the visible surface.
+     *
+     * Paired devices also sync automatically from home, so opening the app is enough to catch up
+     * without walking through Settings first.
+     */
+    data object HomeResumed : SyncIntent
+
+    /** Marks the home screen as no longer visible, stopping automatic sync unless it is elsewhere. */
+    data object HomePaused : SyncIntent
 
     /**
      * Mints a fresh one-time secret and shows it as text.
@@ -167,3 +205,14 @@ sealed interface SyncIntent : Intent {
 sealed interface SyncSideEffect : SideEffect {
     data class CopyToClipboard(val value: String) : SyncSideEffect
 }
+
+/**
+ * Picks one side of a paired connection to open the automatic sync.
+ *
+ * Both devices run the same check against the same two ids, so exactly one of them initiates. The
+ * other only advertises and accepts the session, which keeps two simultaneous syncs from racing.
+ */
+internal fun shouldInitiateAutoSync(localDeviceId: String, linkedDeviceId: String): Boolean =
+    localDeviceId.isNotBlank() &&
+        linkedDeviceId.isNotBlank() &&
+        localDeviceId.lowercase() < linkedDeviceId.lowercase()

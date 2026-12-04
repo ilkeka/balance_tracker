@@ -64,4 +64,26 @@ class TransactionCategoryTest {
             customCategory.withFallbackFor(TransactionType.Income)
         )
     }
+
+    @Test
+    fun removedCategoriesAreNoLongerPredefined() {
+        val values = TransactionCategory.Predefined.entries.map { category -> category.value }
+
+        assertFalse("children" in values)
+        assertFalse("debt" in values)
+    }
+
+    @Test
+    fun removedCategoryValuesFallBackToOther() {
+        assertEquals(TransactionCategory.Predefined.Other, TransactionCategory.fromValue("children"))
+        assertEquals(TransactionCategory.Predefined.Other, TransactionCategory.fromValue("debt"))
+    }
+
+    @Test
+    fun storedValuesResolveToTheirPredefinedOrCustomCategory() {
+        assertEquals(TransactionCategory.Predefined.Pet, TransactionCategory.fromValue("pets"))
+        assertEquals(TransactionCategory.Predefined.Tax, TransactionCategory.fromValue("taxes"))
+        assertEquals(TransactionCategory.Predefined.Utility, TransactionCategory.fromValue("utilities"))
+        assertEquals(TransactionCategory.Custom("garden"), TransactionCategory.fromValue("garden"))
+    }
 }

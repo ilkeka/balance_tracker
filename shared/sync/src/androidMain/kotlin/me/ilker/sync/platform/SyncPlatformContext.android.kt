@@ -1,7 +1,12 @@
 package me.ilker.sync.platform
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,21 +14,95 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import me.ilker.sync.transport.AndroidContextHolder
 import me.ilker.sync.transport.LegacyScanPermission
 
 @Composable
-internal actual fun BindSyncPlatformContext() {
+actual fun BindSyncPlatformContext() {
     val context = LocalContext.current
 
-    // Held only as long as the sync screen is on screen: a leaked Activity context would outlive the
-    // GATT connection it was opened with.
+    // Only the application context is kept, and it is intentionally not cleared on dispose: the
+    // background sync service may outlive the composition, and it needs the context to open BLE.
+    // The application itself also records it at process start, so this is just a safety net for a
+    // process that somehow reached the UI first.
     DisposableEffect(context) {
         AndroidContextHolder.context = context.applicationContext
-        onDispose { AndroidContextHolder.context = null }
+        onDispose { }
+    }
+}
+
+/**
+ * Requests the notification permission the foreground sync service posts through.
+ *
+ * Android 13 made notifications a runtime grant. Without it the service still runs, but its ongoing
+ * notification is only listed in the task manager, which makes the background work look invisible.
+ * The prompt is tied to an actual pairing rather than app startup, and is asked once per process so
+ * recomposition does not repeat it.
+ */
+@Composable
+actual fun RequestBackgroundSyncNotificationPermission(enabled: Boolean) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    var requested by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(enabled, context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        if (!enabled || requested) return@LaunchedEffect
+        if (context.hasPermission(Manifest.permission.POST_NOTIFICATIONS)) return@LaunchedEffect
+
+        requested = true
+        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
+/**
+ * Opens Android's own "turn on Bluetooth" dialog when the radio is off.
+ *
+ * The request is an Activity result rather than a silent `enable()` call: enabling the radio changes a
+ * system-wide setting, and only the system dialog can ask the user for it. The nearby-device
+ * permissions are requested first by the screen, because Android 12+ requires BLUETOOTH_CONNECT to
+ * even read the adapter state or launch this intent.
+ */
+@SuppressLint("MissingPermission")
+@Composable
+actual fun RequestBluetoothEnabled(onResult: (enabled: Boolean) -> Unit) {
+    val context = LocalContext.current
+    val currentOnResult = rememberUpdatedState(onResult)
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        // Some OEMs report a cancellation even after switching the radio on, so the live adapter
+        // state is the deciding signal and the result code is only a fallback.
+        currentOnResult.value(result.resultCode == Activity.RESULT_OK || adapter?.isEnabled == true)
+    }
+
+    LaunchedEffect(context) {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null) {
+            currentOnResult.value(false)
+            return@LaunchedEffect
+        }
+        if (adapter.isEnabled) {
+            currentOnResult.value(true)
+            return@LaunchedEffect
+        }
+
+        val launched = runCatching {
+            launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }.isSuccess
+        if (!launched) currentOnResult.value(false)
     }
 }
 

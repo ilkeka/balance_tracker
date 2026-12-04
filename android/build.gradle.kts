@@ -27,7 +27,9 @@ kotlin {
     dependencies {
         implementation(projects.shared.app)
         implementation(projects.shared.common)
+        implementation(projects.shared.core)
         implementation(projects.shared.resources)
+        implementation(projects.shared.sync)
 
         implementation(libs.androidx.activity.compose)
         implementation(libs.google.material)

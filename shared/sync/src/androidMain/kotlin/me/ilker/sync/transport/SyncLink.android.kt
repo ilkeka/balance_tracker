@@ -599,9 +599,11 @@ private class AndroidBleSyncLink(
         .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
         .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
         .setConnectable(true)
-        // Capped rather than left running: the sync screen is not a foreground service, so an endless
-        // advertisement would keep the radio busy after the app is backgrounded.
-        .setTimeout(AdvertisingTimeoutMillis)
+        // No timeout: the link stays advertised for as long as its owner needs it. In the
+        // background that owner is the foreground service, which is the Android-supported way to
+        // keep the radio on; in the foreground the sync manager stops the link when the screen is
+        // left. A fixed cap here used to leave a backgrounded peer unreachable after three minutes.
+        .setTimeout(0)
         .build()
 
     /** Small enough for one legacy advertisement packet; 128-bit service UUIDs take 18 bytes. */
@@ -630,17 +632,6 @@ private class AndroidBleSyncLink(
 
     private companion object {
         const val LogTag = "BalanceTrackerSync"
-
-        /**
-         * Long enough for both people to open the screen and pick each other, short enough that a
-         * forgotten screen cannot leave the radio on indefinitely. The sync manager stops the link
-         * when the screen is left and no session is running, so this is the backstop rather than the
-         * usual lifetime.
-         *
-         * Android's builder rejects anything above 180_000 with an exception. The exception used to
-         * be swallowed, which left the radio completely silent while the UI said it was looking.
-         */
-        const val AdvertisingTimeoutMillis = 180_000
     }
 }
 

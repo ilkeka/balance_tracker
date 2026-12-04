@@ -4,8 +4,6 @@ import androidx.compose.runtime.Composable
 import kotlinx.serialization.Serializable
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.category_bill
-import me.ilker.balance_tracker.resources.category_children
-import me.ilker.balance_tracker.resources.category_debt
 import me.ilker.balance_tracker.resources.category_dining
 import me.ilker.balance_tracker.resources.category_education
 import me.ilker.balance_tracker.resources.category_entertainment
@@ -16,16 +14,16 @@ import me.ilker.balance_tracker.resources.category_health
 import me.ilker.balance_tracker.resources.category_insurance
 import me.ilker.balance_tracker.resources.category_other
 import me.ilker.balance_tracker.resources.category_personal_care
-import me.ilker.balance_tracker.resources.category_pets
+import me.ilker.balance_tracker.resources.category_pet
 import me.ilker.balance_tracker.resources.category_reimbursement
 import me.ilker.balance_tracker.resources.category_rent_mortgage
 import me.ilker.balance_tracker.resources.category_salary
 import me.ilker.balance_tracker.resources.category_shopping
 import me.ilker.balance_tracker.resources.category_subscription
-import me.ilker.balance_tracker.resources.category_taxes
+import me.ilker.balance_tracker.resources.category_tax
 import me.ilker.balance_tracker.resources.category_transportation
 import me.ilker.balance_tracker.resources.category_travel
-import me.ilker.balance_tracker.resources.category_utilities
+import me.ilker.balance_tracker.resources.category_utility
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -36,8 +34,6 @@ sealed interface TransactionCategory {
     @Serializable
     enum class Predefined(override val value: String) : TransactionCategory {
         Bill("bill"),
-        Children("children"),
-        Debt("debt"),
         Dining("dining"),
         Education("education"),
         Entertainment("entertainment"),
@@ -48,27 +44,42 @@ sealed interface TransactionCategory {
         Insurance("insurance"),
         Other("other"),
         PersonalCare("personal_care"),
-        Pets("pets"),
+        Pet("pets"),
         Reimbursement("reimbursement"),
         RentMortgage("rent_mortgage"),
         Salary("salary"),
         Shopping("shopping"),
         Subscription("subscription"),
-        Taxes("taxes"),
+        Tax("taxes"),
         Transportation("transportation"),
         Travel("travel"),
-        Utilities("utilities")
+        Utility("utilities")
     }
 
     @Serializable
     data class Custom(override val value: String) : TransactionCategory
+
+    companion object {
+        /**
+         * Categories this release no longer offers, mapped to their persisted value.
+         *
+         * Rows written by an older build still carry these strings, and a peer on an older build can
+         * still send them, so they are folded into [Predefined.Other] instead of surfacing as raw
+         * custom categories.
+         */
+        private val RemovedValues = setOf("children", "debt")
+
+        /** Resolves a value stored in the database or received over the sync wire. */
+        fun fromValue(value: String): TransactionCategory {
+            if (value in RemovedValues) return Predefined.Other
+            return Predefined.entries.find { it.value == value } ?: Custom(value)
+        }
+    }
 }
 
 @Composable
 fun TransactionCategory.getValueForComposableUI() = when (this) {
     TransactionCategory.Predefined.Bill -> stringResource(Res.string.category_bill)
-    TransactionCategory.Predefined.Children -> stringResource(Res.string.category_children)
-    TransactionCategory.Predefined.Debt -> stringResource(Res.string.category_debt)
     TransactionCategory.Predefined.Dining -> stringResource(Res.string.category_dining)
     TransactionCategory.Predefined.Education -> stringResource(Res.string.category_education)
     TransactionCategory.Predefined.Entertainment -> stringResource(Res.string.category_entertainment)
@@ -79,23 +90,21 @@ fun TransactionCategory.getValueForComposableUI() = when (this) {
     TransactionCategory.Predefined.Insurance -> stringResource(Res.string.category_insurance)
     TransactionCategory.Predefined.Other -> stringResource(Res.string.category_other)
     TransactionCategory.Predefined.PersonalCare -> stringResource(Res.string.category_personal_care)
-    TransactionCategory.Predefined.Pets -> stringResource(Res.string.category_pets)
+    TransactionCategory.Predefined.Pet -> stringResource(Res.string.category_pet)
     TransactionCategory.Predefined.Reimbursement -> stringResource(Res.string.category_reimbursement)
     TransactionCategory.Predefined.RentMortgage -> stringResource(Res.string.category_rent_mortgage)
     TransactionCategory.Predefined.Salary -> stringResource(Res.string.category_salary)
     TransactionCategory.Predefined.Shopping -> stringResource(Res.string.category_shopping)
     TransactionCategory.Predefined.Subscription -> stringResource(Res.string.category_subscription)
-    TransactionCategory.Predefined.Taxes -> stringResource(Res.string.category_taxes)
+    TransactionCategory.Predefined.Tax -> stringResource(Res.string.category_tax)
     TransactionCategory.Predefined.Transportation -> stringResource(Res.string.category_transportation)
     TransactionCategory.Predefined.Travel -> stringResource(Res.string.category_travel)
-    TransactionCategory.Predefined.Utilities -> stringResource(Res.string.category_utilities)
+    TransactionCategory.Predefined.Utility -> stringResource(Res.string.category_utility)
     is TransactionCategory.Custom -> this.value
 }
 
 suspend fun TransactionCategory.getValueForUI() = when (this) {
     TransactionCategory.Predefined.Bill -> getString(Res.string.category_bill)
-    TransactionCategory.Predefined.Children -> getString(Res.string.category_children)
-    TransactionCategory.Predefined.Debt -> getString(Res.string.category_debt)
     TransactionCategory.Predefined.Dining -> getString(Res.string.category_dining)
     TransactionCategory.Predefined.Education -> getString(Res.string.category_education)
     TransactionCategory.Predefined.Entertainment -> getString(Res.string.category_entertainment)
@@ -106,16 +115,16 @@ suspend fun TransactionCategory.getValueForUI() = when (this) {
     TransactionCategory.Predefined.Insurance -> getString(Res.string.category_insurance)
     TransactionCategory.Predefined.Other -> getString(Res.string.category_other)
     TransactionCategory.Predefined.PersonalCare -> getString(Res.string.category_personal_care)
-    TransactionCategory.Predefined.Pets -> getString(Res.string.category_pets)
+    TransactionCategory.Predefined.Pet -> getString(Res.string.category_pet)
     TransactionCategory.Predefined.Reimbursement -> getString(Res.string.category_reimbursement)
     TransactionCategory.Predefined.RentMortgage -> getString(Res.string.category_rent_mortgage)
     TransactionCategory.Predefined.Salary -> getString(Res.string.category_salary)
     TransactionCategory.Predefined.Shopping -> getString(Res.string.category_shopping)
     TransactionCategory.Predefined.Subscription -> getString(Res.string.category_subscription)
-    TransactionCategory.Predefined.Taxes -> getString(Res.string.category_taxes)
+    TransactionCategory.Predefined.Tax -> getString(Res.string.category_tax)
     TransactionCategory.Predefined.Transportation -> getString(Res.string.category_transportation)
     TransactionCategory.Predefined.Travel -> getString(Res.string.category_travel)
-    TransactionCategory.Predefined.Utilities -> getString(Res.string.category_utilities)
+    TransactionCategory.Predefined.Utility -> getString(Res.string.category_utility)
     is TransactionCategory.Custom -> this.value
 }
 

@@ -108,6 +108,10 @@ internal class BalanceTrackerSDKImpl(
     override suspend fun savePairingSecret(secret: ByteArray, linkedDevice: LinkedDevice?) =
         database.savePairing(secret = secret.hexToString(), linkedDevice = linkedDevice)
 
+    override suspend fun lastSyncedAt(): Long? = database.lastSyncedAt()
+
+    override suspend fun markSynced(at: Long) = database.markSynced(at = at)
+
     override suspend fun clearPairingSecret() = database.clearPairing()
 
     override suspend fun deviceAlias(): String = database.deviceAlias()

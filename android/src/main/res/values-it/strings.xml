@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_sync_channel_name">Sincronizzazione dispositivo</string>
+    <string name="background_sync_channel_description">Mantiene sincronizzato il dispositivo associato mentre l\'app è in background.</string>
+    <string name="background_sync_notification_title">Balance Tracker</string>
+    <string name="background_sync_notification_text">In attesa del dispositivo associato</string>
+</resources>

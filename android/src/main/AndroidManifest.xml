@@ -8,6 +8,15 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
 
+    <!-- The paired-device link is kept alive while the app is backgrounded, which Android only
+         permits from a foreground service. connectedDevice is the type that covers BLE scanning,
+         advertising and GATT connections. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- The foreground service is required to post its ongoing notification; without this grant on
+         Android 13+ the service still runs, but the notification is only visible in the task manager. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
@@ -26,5 +35,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Keeps automatic paired-device sync running after the last screen is gone. The service is
+             started only while a pairing exists and stops itself once the link is removed. -->
+        <service
+            android:name=".sync.BackgroundSyncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="false" />
     </application>
 </manifest>

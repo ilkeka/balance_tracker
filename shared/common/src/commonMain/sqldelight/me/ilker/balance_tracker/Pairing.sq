@@ -3,15 +3,27 @@ CREATE TABLE Pairing (
     secret TEXT NOT NULL,
     peerDeviceId TEXT,
     peerAlias TEXT NOT NULL DEFAULT '',
-    peerFingerprint TEXT NOT NULL DEFAULT ''
+    peerFingerprint TEXT NOT NULL DEFAULT '',
+    lastSyncedAt INTEGER
 );
 
 getPairing:
 SELECT * FROM Pairing WHERE id = 1;
 
-upsertPairing:
-INSERT OR REPLACE INTO Pairing(id, secret, peerDeviceId, peerAlias, peerFingerprint)
+insertPairing:
+INSERT INTO Pairing(id, secret, peerDeviceId, peerAlias, peerFingerprint)
 VALUES(1, :secret, :peerDeviceId, :peerAlias, :peerFingerprint);
+
+updatePairing:
+UPDATE Pairing
+SET secret = :secret,
+    peerDeviceId = :peerDeviceId,
+    peerAlias = :peerAlias,
+    peerFingerprint = :peerFingerprint
+WHERE id = 1;
+
+markSynced:
+UPDATE Pairing SET lastSyncedAt = :lastSyncedAt WHERE id = 1;
 
 clearPairing:
 DELETE FROM Pairing;
