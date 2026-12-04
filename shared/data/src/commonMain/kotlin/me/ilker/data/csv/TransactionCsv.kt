@@ -156,7 +156,7 @@ internal object TransactionCsv {
         return TransactionCategory.Predefined.entries.firstOrNull { category ->
             category.value.equals(trimmed, ignoreCase = true) ||
                 category.name.equals(trimmed, ignoreCase = true)
-        } ?: TransactionCategory.Custom(trimmed)
+        } ?: TransactionCategory.fromValue(trimmed)
     }
 
     private fun TransactionType.toCsvValue(): String = when (this) {

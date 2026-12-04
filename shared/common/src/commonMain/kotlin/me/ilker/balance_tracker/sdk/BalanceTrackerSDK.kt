@@ -85,6 +85,12 @@ interface BalanceTrackerSDK {
 
     suspend fun savePairingSecret(secret: ByteArray, linkedDevice: LinkedDevice?)
 
+    /** When the paired devices last completed a sync, as epoch milliseconds, or null if never. */
+    suspend fun lastSyncedAt(): Long?
+
+    /** Records a completed sync with the paired device. */
+    suspend fun markSynced(at: Long)
+
     suspend fun clearPairingSecret()
 
     /** Name this device publishes to nearby peers; empty until the user picks one. */

@@ -43,9 +43,7 @@ internal fun SyncedTransactionDto.toSynced(): SyncedTransaction = SyncedTransact
     amount = amount,
     dateTime = dateTime,
     type = runCatching { TransactionType.valueOf(type) }.getOrDefault(TransactionType.Expense),
-    category = TransactionCategory.Predefined.entries
-        .find { it.value == category }
-        ?: TransactionCategory.Custom(category),
+    category = TransactionCategory.fromValue(category),
     description = description,
     version = version,
     originId = originId,

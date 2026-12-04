@@ -33,7 +33,7 @@ import me.ilker.balance_tracker.resources.sync_permission_continue
 import me.ilker.balance_tracker.resources.sync_permission_denied_message
 import me.ilker.balance_tracker.resources.sync_permission_message
 import me.ilker.balance_tracker.resources.sync_permission_title
-import me.ilker.sync.platform.BindSyncPlatformContext
+import me.ilker.sync.platform.RequestBluetoothEnabled
 import me.ilker.sync.platform.RequestNearbyDevicePermissions
 import me.ilker.sync.platform.hasNearbyDevicePermissions
 import me.ilker.sync.views.IncomingRequestDialog
@@ -76,18 +76,21 @@ fun SyncScreen(
     onDismissPairingCode: () -> Unit,
     onClose: () -> Unit
 ) {
-    BindSyncPlatformContext()
     val currentState = state.value
 
     // Set only while the platform is being asked, so the prompt appears next to the tap that caused it
     // rather than on every recomposition of a screen the user opened for something else.
     var permissionStep by remember { mutableStateOf<NearbyPermissionStep?>(null) }
 
+    // The radio check runs after the permissions, because Android 12+ will not let the app read the
+    // adapter state or ask to enable it without them. Composed only while a search is waiting on it.
+    var bluetoothStep by remember { mutableStateOf(false) }
+
     // Already-held permissions never show the sheet: the explanation is only there to make the system
     // prompt make sense, and a user who granted it once should not have to dismiss it on every scan.
     val requestDiscovery: () -> Unit = {
         if (hasNearbyDevicePermissions()) {
-            onDiscover()
+            bluetoothStep = true
         } else {
             permissionStep = NearbyPermissionStep.Explain
         }
@@ -108,6 +111,13 @@ fun SyncScreen(
             onUnpair = onUnpair,
             onClose = onClose
         )
+
+        if (bluetoothStep) {
+            RequestBluetoothEnabled { enabled ->
+                bluetoothStep = false
+                if (enabled) onDiscover()
+            }
+        }
 
         when (permissionStep) {
             NearbyPermissionStep.Explain,
@@ -178,7 +188,7 @@ fun SyncScreen(
             // system dialog on top of the text the user is meant to read.
             NearbyPermissionStep.Ask -> RequestNearbyDevicePermissions { granted ->
                 permissionStep = if (granted) null else NearbyPermissionStep.Denied
-                if (granted) onDiscover()
+                if (granted) bluetoothStep = true
             }
 
             null -> Unit

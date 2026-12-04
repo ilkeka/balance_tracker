@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Sync
@@ -70,9 +71,15 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
+import kotlinx.datetime.format.char
+import kotlinx.datetime.toLocalDateTime
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.back
 import me.ilker.balance_tracker.resources.sync_accept
+import me.ilker.balance_tracker.resources.sync_auto_on
 import me.ilker.balance_tracker.resources.sync_bluetooth_unavailable
 import me.ilker.balance_tracker.resources.sync_cancel
 import me.ilker.balance_tracker.resources.sync_close
@@ -100,10 +107,12 @@ import me.ilker.balance_tracker.resources.sync_incoming_title
 import me.ilker.balance_tracker.resources.sync_incoming_verify
 import me.ilker.balance_tracker.resources.sync_incompatible
 import me.ilker.balance_tracker.resources.sync_keep_nearby
+import me.ilker.balance_tracker.resources.sync_last_sync
 import me.ilker.balance_tracker.resources.sync_merging
 import me.ilker.balance_tracker.resources.sync_nearby_empty
 import me.ilker.balance_tracker.resources.sync_nearby_scan
 import me.ilker.balance_tracker.resources.sync_nearby_title
+import me.ilker.balance_tracker.resources.sync_never_synced
 import me.ilker.balance_tracker.resources.sync_no_changes
 import me.ilker.balance_tracker.resources.sync_pair_button
 import me.ilker.balance_tracker.resources.sync_pair_code_hint
@@ -138,6 +147,7 @@ import me.ilker.sync.clipboard.rememberCopyToClipboard
 import me.ilker.sync.protocol.DeviceType
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Instant
 
 private val HeroShape = RoundedCornerShape(28.dp)
 private val CardShape = RoundedCornerShape(24.dp)
@@ -316,6 +326,24 @@ internal fun SyncLoadedView(
     }
 }
 
+/** Matches the numeric date style used elsewhere in the app: 31/12/2026 18:05. */
+private val LastSyncFormat = LocalDateTime.Format {
+    day()
+    char('/')
+    monthNumber()
+    char('/')
+    year()
+    char(' ')
+    hour()
+    char(':')
+    minute()
+}
+
+private fun formatLastSync(epochMillis: Long): String =
+    Instant.fromEpochMilliseconds(epochMillis)
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .format(LastSyncFormat)
+
 /**
  * The one place that says whether this device is ready to sync.
  *
@@ -412,10 +440,7 @@ private fun StatusCard(
 
             when {
                 isPaired -> linked?.let { device ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetaPill(
                             icon = Icons.Rounded.Fingerprint,
                             text = stringResource(
@@ -425,6 +450,38 @@ private fun StatusCard(
                             containerColor = contentColor.copy(alpha = 0.08f),
                             contentColor = contentColor
                         )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = contentColor.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                text = state.lastSyncedAt?.let { epochMillis ->
+                                    stringResource(
+                                        Res.string.sync_last_sync,
+                                        formatLastSync(epochMillis)
+                                    )
+                                } ?: stringResource(Res.string.sync_never_synced),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentColor.copy(alpha = 0.8f)
+                            )
+                        }
+
+                        // Only meaningful while both screens are open: outside the sync screen the
+                        // app is not scanning, and saying otherwise would set the wrong expectation.
+                        if (state.isAutoSyncActive) {
+                            Text(
+                                text = stringResource(Res.string.sync_auto_on),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = contentColor.copy(alpha = 0.7f)
+                            )
+                        }
                     }
                 }
 

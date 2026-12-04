@@ -37,11 +37,8 @@ internal class DB(driver: SqlDriver) {
         TransactionsAdapter = Transactions.Adapter(
             typeAdapter = EnumColumnAdapter(),
             categoryAdapter = object : ColumnAdapter<TransactionCategory, String> {
-                override fun decode(databaseValue: String): TransactionCategory = TransactionCategory
-                    .Predefined
-                    .entries
-                    .find { it.value == databaseValue }
-                    ?: TransactionCategory.Custom(databaseValue)
+                override fun decode(databaseValue: String): TransactionCategory =
+                    TransactionCategory.fromValue(databaseValue)
 
                 override fun encode(value: TransactionCategory): String = value.value
 
@@ -75,12 +72,32 @@ internal class DB(driver: SqlDriver) {
     internal suspend fun pairing(): Pairing? = pairingQueries.getPairing().executeAsOneOrNull()
 
     internal suspend fun savePairing(secret: String, linkedDevice: LinkedDevice?) {
-        pairingQueries.upsertPairing(
-            secret = secret,
-            peerDeviceId = linkedDevice?.deviceId,
-            peerAlias = linkedDevice?.alias.orEmpty(),
-            peerFingerprint = linkedDevice?.fingerprint.orEmpty()
-        )
+        // Written in two steps rather than with INSERT OR REPLACE: replacing the row would also wipe
+        // the last-sync timestamp that a normal sync writes just after remembering the peer.
+        database.transactionWithResult<Unit> {
+            val existing = pairingQueries.getPairing().executeAsOneOrNull()
+            if (existing == null) {
+                pairingQueries.insertPairing(
+                    secret = secret,
+                    peerDeviceId = linkedDevice?.deviceId,
+                    peerAlias = linkedDevice?.alias.orEmpty(),
+                    peerFingerprint = linkedDevice?.fingerprint.orEmpty()
+                )
+            } else {
+                pairingQueries.updatePairing(
+                    secret = secret,
+                    peerDeviceId = linkedDevice?.deviceId,
+                    peerAlias = linkedDevice?.alias.orEmpty(),
+                    peerFingerprint = linkedDevice?.fingerprint.orEmpty()
+                )
+            }
+        }
+    }
+
+    internal suspend fun lastSyncedAt(): Long? = pairing()?.lastSyncedAt
+
+    internal suspend fun markSynced(at: Long) {
+        pairingQueries.markSynced(lastSyncedAt = at)
     }
 
     internal suspend fun clearPairing() {

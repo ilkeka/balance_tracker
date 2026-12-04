@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -43,10 +44,13 @@ import me.ilker.settings.SettingsScreen
 import me.ilker.settings.navigation.Settings
 import me.ilker.sync.SyncIntent
 import me.ilker.sync.SyncManager
+import me.ilker.sync.SyncManagerStore
 import me.ilker.sync.SyncScreen
 import me.ilker.sync.SyncSideEffect
 import me.ilker.sync.navigation.Sync
 import me.ilker.sync.clipboard.rememberCopyToClipboard
+import me.ilker.sync.platform.BindSyncPlatformContext
+import me.ilker.sync.platform.RequestBackgroundSyncNotificationPermission
 import me.ilker.transaction.add.AddTransactionIntent
 import me.ilker.transaction.add.AddTransactionScreen
 import me.ilker.transaction.add.AddTransactionSideEffect
@@ -78,13 +82,27 @@ fun CommonApp() {
     var themePreference by remember { mutableStateOf(appPreferences.themePreference()) }
 
     AppTheme(themePreference = themePreference) {
+        // Installed once for the whole app: automatic sync also runs from home, where the sync
+        // screen that used to install it is not composed.
+        BindSyncPlatformContext()
+
         val navController: NavHostController = rememberNavController()
         val sdk: BalanceTrackerSDK = koinInject()
         val managerStore: ManagerStore = remember { mutableMapOf() }
 
         // Kept above the NavHost rather than inside the Sync destination: navigating away disposes
-        // the destination, but an in-flight transfer has to keep running until it finishes.
-        val syncManager: SyncManager = remember { SyncManager(sdk = sdk) }
+        // the destination, but an in-flight transfer has to keep running until it finishes. The same
+        // instance is used by the Android background service, so sync continues while the app is
+        // away and the UI sees its state when it returns.
+        val syncManager: SyncManager = remember { SyncManagerStore.get(sdk = sdk) }
+
+        // Background sync is announced through an ongoing notification. Android 13+ needs a runtime
+        // grant for it; ask as soon as a pairing makes the service relevant, including for installs
+        // that were paired before this prompt existed.
+        val syncState by syncManager.state.collectAsStateWithLifecycle()
+        RequestBackgroundSyncNotificationPermission(
+            enabled = !syncState.isLoading && syncState.paired
+        )
 
         Scaffold(
             modifier = Modifier
@@ -127,6 +145,16 @@ fun CommonApp() {
                         HomeManager(sdk = sdk)
                     }
                     val state = manager.state.collectAsStateWithLifecycle()
+
+                    // Paired devices also sync while home is in front, so opening the app is enough
+                    // to catch up. Lifecycle-scoped: backgrounding the app stops the radio instead
+                    // of leaving a scan running.
+                    LifecycleResumeEffect(Unit) {
+                        syncManager.sendIntent(SyncIntent.HomeResumed)
+                        onPauseOrDispose {
+                            syncManager.sendIntent(SyncIntent.HomePaused)
+                        }
+                    }
 
                     HomeScreen(
                         state = state,

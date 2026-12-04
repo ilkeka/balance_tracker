@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_sync_channel_name">Device sync</string>
+    <string name="background_sync_channel_description">Keeps your paired device in sync while the app is in the background.</string>
+    <string name="background_sync_notification_title">Balance Tracker</string>
+    <string name="background_sync_notification_text">Watching for your paired device</string>
+</resources>
