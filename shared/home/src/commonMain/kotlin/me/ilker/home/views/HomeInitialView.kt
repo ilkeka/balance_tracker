@@ -31,12 +31,16 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeInitialView(
+    onSearch: () -> Unit = {},
     onSettings: () -> Unit = {}
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            HomeTopBar(onSettings = onSettings)
+            HomeTopBar(
+                onSearch = onSearch,
+                onSettings = onSettings
+            )
         }
     ) { paddingValues ->
         LazyColumn(

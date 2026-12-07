@@ -69,6 +69,10 @@ import me.ilker.transaction.edit.EditTransactionScreen
 import me.ilker.transaction.edit.EditTransactionSideEffect
 import me.ilker.transaction.edit.EditTransactionState
 import me.ilker.transaction.edit.manager.EditTransactionManager
+import me.ilker.transaction.search.SearchIntent
+import me.ilker.transaction.search.SearchManager
+import me.ilker.transaction.search.SearchScreen
+import me.ilker.transaction.search.navigation.SearchTransactions
 import me.ilker.transaction.transactions.TransactionState
 import me.ilker.transaction.transactions.TransactionsScreen
 import me.ilker.transaction.transactions.manager.TransactionManager
@@ -162,6 +166,7 @@ fun CommonApp() {
                         add = { navController.navigate(AddTransaction) },
                         onTransactionsClicked = { navController.navigate(Transactions(yearMonth = state.value.selectedDate.yearMonth.toString())) },
                         onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
+                        onSearch = { navController.navigate(SearchTransactions) },
                         onSettings = { navController.navigate(Settings) },
                     )
                 }
@@ -208,6 +213,38 @@ fun CommonApp() {
 
                     TransactionsScreen(
                         state = state,
+                        onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
+                        onSearch = { navController.navigate(SearchTransactions) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<SearchTransactions> { navBackStackEntry ->
+                    val manager = rememberManager(
+                        entry = navBackStackEntry,
+                        store = managerStore
+                    ) {
+                        SearchManager(sdk = sdk)
+                    }
+                    val state = manager.state.collectAsStateWithLifecycle()
+
+                    SearchScreen(
+                        state = state,
+                        onQueryChange = { query ->
+                            manager.sendIntent(SearchIntent.SetQuery(query = query))
+                        },
+                        onTypeFilterChange = { type ->
+                            manager.sendIntent(SearchIntent.SetTypeFilter(type = type))
+                        },
+                        onCategoryFilterChange = { category ->
+                            manager.sendIntent(SearchIntent.SetCategoryFilter(category = category))
+                        },
+                        onPeriodFilterChange = { period ->
+                            manager.sendIntent(SearchIntent.SetPeriodFilter(period = period))
+                        },
+                        onClearFilters = {
+                            manager.sendIntent(SearchIntent.ClearFilters)
+                        },
                         onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
                         onBack = { navController.popBackStack() }
                     )

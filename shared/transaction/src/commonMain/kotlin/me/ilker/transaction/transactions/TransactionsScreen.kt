@@ -11,15 +11,18 @@ import me.ilker.transaction.transactions.views.TransactionsLoadedView
 fun TransactionsScreen(
     state: State<TransactionState>,
     onClick: (id: Long) -> Unit,
+    onSearch: () -> Unit,
     onBack: () -> Unit
 ) {
     when (val currentState = state.value) {
         TransactionState.InitialState -> TransactionsInitialView(
+            onSearch = onSearch,
             onBack = onBack
         )
         is TransactionState.Loaded -> TransactionsLoadedView(
             state = currentState,
             onClick = onClick,
+            onSearch = onSearch,
             onBack = onBack
         )
     }

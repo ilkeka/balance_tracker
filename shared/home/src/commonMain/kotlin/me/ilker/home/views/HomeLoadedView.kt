@@ -94,6 +94,7 @@ internal fun HomeLoadedView(
     add: () -> Unit,
     onTransactionsClicked: () -> Unit,
     onClick: (id: Long) -> Unit,
+    onSearch: () -> Unit,
     onSettings: () -> Unit = {}
 ) {
     val balancePagerState = rememberPagerState(
@@ -113,7 +114,10 @@ internal fun HomeLoadedView(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            HomeTopBar(onSettings = onSettings)
+            HomeTopBar(
+                onSearch = onSearch,
+                onSettings = onSettings
+            )
         },
         floatingActionButton = {
             FloatingActionButton(
