@@ -138,57 +138,51 @@ internal fun TransactionsLoadedView(
             pageCount = { PagerTransactionTypes.size }
         )
         val scope = rememberCoroutineScope()
-        val selectedType = PagerTransactionTypes[pagerState.currentPage]
+        val onTypeSelected: (TransactionType) -> Unit = { type ->
+            val page = PagerTransactionTypes.indexOf(type)
 
-        Column(
+            if (page >= 0 && page != pagerState.currentPage) {
+                scope.launch {
+                    pagerState.animateScrollToPage(page)
+                }
+            }
+        }
+
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            MonthSummaryCard(
-                balance = balance,
-                selectedType = selectedType,
-                onTypeSelected = { type ->
-                    val page = PagerTransactionTypes.indexOf(type)
-
-                    if (page >= 0 && page != pagerState.currentPage) {
-                        scope.launch {
-                            pagerState.animateScrollToPage(page)
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .padding(horizontal = ScreenPadding)
-                    .padding(top = 8.dp)
-            )
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                key = { page -> PagerTransactionTypes[page] },
-                beyondViewportPageCount = 1
-            ) { page ->
-                val type = PagerTransactionTypes[page]
-                val categoryTotals = state.categoryTotals.filter { categoryTotal ->
-                    categoryTotal.type == type
-                }
-                val transactionsByCategory = remember(state.transactions, type) {
-                    state.transactions.values
-                        .flatten()
-                        .filter { transaction -> transaction.type == type }
-                        .groupBy { transaction -> transaction.category }
-                }
-
-                TypeTransactionsPage(
-                    type = type,
-                    total = categoryTotals.sumOf { categoryTotal -> categoryTotal.amount },
-                    categoryTotals = categoryTotals,
-                    transactionsByCategory = transactionsByCategory,
-                    onClick = onClick
-                )
+                .padding(paddingValues),
+            key = { page -> PagerTransactionTypes[page] },
+            beyondViewportPageCount = 1
+        ) { page ->
+            val type = PagerTransactionTypes[page]
+            val categoryTotals = state.categoryTotals.filter { categoryTotal ->
+                categoryTotal.type == type
             }
+            val transactionsByCategory = remember(state.transactions, type) {
+                state.transactions.values
+                    .flatten()
+                    .filter { transaction -> transaction.type == type }
+                    .groupBy { transaction -> transaction.category }
+            }
+
+            TypeTransactionsPage(
+                type = type,
+                balance = balance,
+                onTypeSelected = onTypeSelected,
+                yearMonth = state.yearMonth,
+                currentAmount = if (type == TransactionType.Expense) {
+                    balance.expense
+                } else {
+                    balance.income
+                },
+                previousMonth = state.previousMonth,
+                total = categoryTotals.sumOf { categoryTotal -> categoryTotal.amount },
+                categoryTotals = categoryTotals,
+                transactionsByCategory = transactionsByCategory,
+                onClick = onClick
+            )
         }
     }
 }
@@ -343,6 +337,11 @@ private fun TypeSummaryPill(
 @Composable
 private fun TypeTransactionsPage(
     type: TransactionType,
+    balance: TransactionState.Loaded.BalanceUiModel,
+    onTypeSelected: (TransactionType) -> Unit,
+    yearMonth: YearMonth,
+    currentAmount: Double,
+    previousMonth: TransactionState.Loaded.PreviousMonthUiModel,
     total: Double,
     categoryTotals: List<TransactionState.Loaded.CategoryTotalUiModel>,
     transactionsByCategory: Map<TransactionCategory, List<TransactionDomainModel>>,
@@ -357,11 +356,19 @@ private fun TypeTransactionsPage(
         contentPadding = PaddingValues(
             start = ScreenPadding,
             end = ScreenPadding,
-            top = 12.dp,
+            top = 8.dp,
             bottom = 24.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item(key = "summary") {
+            MonthSummaryCard(
+                balance = balance,
+                selectedType = type,
+                onTypeSelected = onTypeSelected
+            )
+        }
+
         if (categoryTotals.isNotEmpty()) {
             item(key = "breakdown") {
                 TypeBreakdownCard(
@@ -371,6 +378,15 @@ private fun TypeTransactionsPage(
                     categoryTotals = categoryTotals,
                     transactionsByCategory = transactionsByCategory,
                     onClick = onClick
+                )
+            }
+
+            item(key = "comparison") {
+                MonthComparisonCard(
+                    yearMonth = yearMonth,
+                    type = type,
+                    currentAmount = currentAmount,
+                    previousMonth = previousMonth
                 )
             }
         }

@@ -80,6 +80,7 @@ import me.ilker.balance_tracker.sdk.getLocalDate
 import me.ilker.balance_tracker.sdk.getValueForComposableUI
 import me.ilker.balance_tracker.sdk.withFallbackFor
 import me.ilker.core.extensions.round
+import me.ilker.core.extensions.toHumanReadableValue
 import me.ilker.transaction.common.CardPadding
 import me.ilker.transaction.common.CardSpacing
 import me.ilker.transaction.common.FormCard
@@ -107,7 +108,7 @@ internal fun EditTransactionLoadedView(
     ) -> Unit,
     onBack: () -> Unit
 ) {
-    val amountInputState = rememberTextFieldState(state.transaction.amount.toString())
+    val amountInputState = rememberTextFieldState(state.transaction.amount.toHumanReadableValue())
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val categoryState: MutableState<TransactionCategory> =

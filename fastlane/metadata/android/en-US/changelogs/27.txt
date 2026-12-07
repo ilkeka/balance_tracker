@@ -1,0 +1,1 @@
+- Introduce graphical comparison between the actual and previous month.
