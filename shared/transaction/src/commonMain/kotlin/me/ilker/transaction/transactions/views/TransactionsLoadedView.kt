@@ -98,6 +98,7 @@ private val SummaryPillShape = RoundedCornerShape(20.dp)
 internal fun TransactionsLoadedView(
     state: TransactionState.Loaded,
     onClick: (id: Long) -> Unit,
+    onSearch: () -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(
@@ -105,7 +106,8 @@ internal fun TransactionsLoadedView(
         topBar = {
             TransactionTopBar(
                 title = state.yearMonth.toMonthName(),
-                onBack = onBack
+                onBack = onBack,
+                onSearch = onSearch
             )
         }
     ) { paddingValues ->

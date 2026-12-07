@@ -26,6 +26,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun TransactionsInitialView(
+    onSearch: () -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(
@@ -33,7 +34,8 @@ internal fun TransactionsInitialView(
         topBar = {
             TransactionTopBar(
                 title = stringResource(Res.string.transactions),
-                onBack = onBack
+                onBack = onBack,
+                onSearch = onSearch
             )
         }
     ) { paddingValues ->

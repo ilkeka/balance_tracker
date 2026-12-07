@@ -15,16 +15,21 @@ fun HomeScreen(
     add: () -> Unit,
     onTransactionsClicked: () -> Unit,
     onClick: (id: Long) -> Unit,
+    onSearch: () -> Unit,
     onSettings: () -> Unit
 ) {
     when (val currentState = state.value) {
-        HomeState.InitialState -> HomeInitialView(onSettings = onSettings)
+        HomeState.InitialState -> HomeInitialView(
+            onSearch = onSearch,
+            onSettings = onSettings
+        )
         is HomeState.Loaded -> HomeLoadedView(
             state = currentState,
             setSelectedYearMonth = setSelectedYearMonth,
             add = add,
             onTransactionsClicked = onTransactionsClicked,
             onClick = onClick,
+            onSearch = onSearch,
             onSettings = onSettings
         )
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -19,12 +20,14 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.back
+import me.ilker.balance_tracker.resources.search_title
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun TransactionTopBar(
     title: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSearch: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -49,5 +52,14 @@ internal fun TransactionTopBar(
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
+
+        onSearch?.let { search ->
+            IconButton(onClick = search) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(Res.string.search_title)
+                )
+            }
+        }
     }
 }

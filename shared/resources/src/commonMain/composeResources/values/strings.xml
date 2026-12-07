@@ -78,6 +78,20 @@
     <string name="previous_month">Previous month</string>
     <string name="previous_year">Previous year</string>
     <string name="save">Save</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_clear_filters">Clear filters</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_category_all">All categories</string>
+    <string name="search_filter_period_any">Any time</string>
+    <string name="search_filter_period_last_month">Last month</string>
+    <string name="search_filter_period_this_month">This month</string>
+    <string name="search_filter_period_this_year">This year</string>
+    <string name="search_hint">Search transactions</string>
+    <string name="search_no_results">No matching transactions</string>
+    <string name="search_no_results_hint">Try a different search or clear the filters.</string>
+    <string name="search_no_transactions">No transactions to search</string>
+    <string name="search_no_transactions_hint">Add a transaction first, then come back to search.</string>
+    <string name="search_title">Search</string>
     <string name="see_all">See all</string>
     <string name="select_month">Select month</string>
     <string name="settings_data_description">Import or export your transactions as a CSV file.</string>
@@ -161,6 +175,10 @@
     <string name="transaction_read_only_note">Created on another device. You can view it here, but only that device can edit or delete it.</string>
     <string name="transaction_type">Transaction type</string>
     <string name="transactions">Transactions</string>
+    <plurals name="search_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
     <plurals name="sync_incoming_shared">
         <item quantity="one">It has %1$d transaction to share</item>
         <item quantity="other">It has %1$d transactions to share</item>

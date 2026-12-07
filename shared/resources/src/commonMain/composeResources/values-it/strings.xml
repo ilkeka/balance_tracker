@@ -78,6 +78,20 @@
     <string name="previous_month">Mese precedente</string>
     <string name="previous_year">Anno precedente</string>
     <string name="save">Salva</string>
+    <string name="search_clear">Cancella ricerca</string>
+    <string name="search_clear_filters">Cancella filtri</string>
+    <string name="search_filter_all">Tutti</string>
+    <string name="search_filter_category_all">Tutte le categorie</string>
+    <string name="search_filter_period_any">Qualsiasi periodo</string>
+    <string name="search_filter_period_last_month">Mese scorso</string>
+    <string name="search_filter_period_this_month">Questo mese</string>
+    <string name="search_filter_period_this_year">Quest'anno</string>
+    <string name="search_hint">Cerca transazioni</string>
+    <string name="search_no_results">Nessuna transazione corrispondente</string>
+    <string name="search_no_results_hint">Prova una ricerca diversa o cancella i filtri.</string>
+    <string name="search_no_transactions">Nessuna transazione da cercare</string>
+    <string name="search_no_transactions_hint">Aggiungi prima una transazione, poi torna a cercare.</string>
+    <string name="search_title">Cerca</string>
     <string name="see_all">Vedi tutte</string>
     <string name="select_month">Seleziona mese</string>
     <string name="settings_data_description">Importa o esporta le transazioni in un file CSV.</string>
@@ -161,6 +175,10 @@
     <string name="transaction_read_only_note">Creata su un altro dispositivo. Puoi visualizzarla qui, ma solo quel dispositivo può modificarla o eliminarla.</string>
     <string name="transaction_type">Tipologia</string>
     <string name="transactions">Transazioni</string>
+    <plurals name="search_results">
+        <item quantity="one">%1$d risultato</item>
+        <item quantity="other">%1$d risultati</item>
+    </plurals>
     <plurals name="sync_incoming_shared">
         <item quantity="one">Ha %1$d transazione da condividere</item>
         <item quantity="other">Ha %1$d transazioni da condividere</item>
