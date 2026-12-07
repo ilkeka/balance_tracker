@@ -30,6 +30,11 @@
     <string name="category_travel">Travel</string>
     <string name="category_utility">Utility</string>
     <string name="close">Close</string>
+    <string name="comparison_content_description">%1$s compared to %2$s: %3$s last month, %4$s this month.</string>
+    <string name="comparison_new">New</string>
+    <string name="comparison_no_change">No change</string>
+    <string name="comparison_no_previous_data">No transactions last month</string>
+    <string name="comparison_title">Compared to %1$s</string>
     <string name="data_export_button">Export CSV</string>
     <string name="data_export_description">Save every transaction to a CSV file you can open in a spreadsheet.</string>
     <string name="data_export_empty">There are no transactions to export yet.</string>

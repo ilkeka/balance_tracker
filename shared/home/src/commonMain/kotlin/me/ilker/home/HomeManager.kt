@@ -45,8 +45,11 @@ class HomeManager(
     init {
         scope.launch {
             sdk.transactions.collect { transactions ->
+                val normalizedTransactions = transactions.map { transaction ->
+                    transaction.copy(amount = transaction.amount.round(2))
+                }
 
-                val transactionsByYearMonth = transactions
+                val transactionsByYearMonth = normalizedTransactions
                     .groupBy { transaction -> transaction.getLocalDate().yearMonth }
                     .asIterable()
                     .sortedBy { it.key }

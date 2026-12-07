@@ -30,6 +30,11 @@
     <string name="category_travel">Viaggio</string>
     <string name="category_utility">Utenza</string>
     <string name="close">Chiudi</string>
+    <string name="comparison_content_description">%1$s rispetto a %2$s: %3$s il mese scorso, %4$s questo mese.</string>
+    <string name="comparison_new">Nuovo</string>
+    <string name="comparison_no_change">Nessuna variazione</string>
+    <string name="comparison_no_previous_data">Nessuna transazione il mese scorso</string>
+    <string name="comparison_title">Rispetto a %1$s</string>
     <string name="data_export_button">Esporta CSV</string>
     <string name="data_export_description">Salva tutte le transazioni in un file CSV che puoi aprire in un foglio di calcolo.</string>
     <string name="data_export_empty">Non ci sono ancora transazioni da esportare.</string>

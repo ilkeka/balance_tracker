@@ -27,6 +27,12 @@ kotlin {
         browser()
     }
 
+    sourceSets {
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+    }
+
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     dependencies {
         implementation(libs.kotlinx.coroutines.core)

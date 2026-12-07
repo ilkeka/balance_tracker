@@ -13,6 +13,7 @@ sealed class TransactionState : State {
     data class Loaded(
         val yearMonth: YearMonth,
         val balance: BalanceUiModel?,
+        val previousMonth: PreviousMonthUiModel,
         val categoryTotals: List<CategoryTotalUiModel>,
         val transactions: Map<LocalDate, List<TransactionDomainModel>>
     ) : TransactionState() {
@@ -20,6 +21,13 @@ sealed class TransactionState : State {
             val balance: Double,
             val expense: Double,
             val income: Double,
+        )
+
+        data class PreviousMonthUiModel(
+            val yearMonth: YearMonth,
+            val expense: Double,
+            val income: Double,
+            val hasTransactions: Boolean,
         )
 
         data class CategoryTotalUiModel(
