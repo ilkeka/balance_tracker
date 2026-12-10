@@ -73,6 +73,7 @@ import me.ilker.transaction.search.SearchIntent
 import me.ilker.transaction.search.SearchManager
 import me.ilker.transaction.search.SearchScreen
 import me.ilker.transaction.search.navigation.SearchTransactions
+import me.ilker.transaction.transactions.TransactionIntent
 import me.ilker.transaction.transactions.TransactionState
 import me.ilker.transaction.transactions.TransactionsScreen
 import me.ilker.transaction.transactions.manager.TransactionManager
@@ -215,7 +216,13 @@ fun CommonApp() {
                         state = state,
                         onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
                         onSearch = { navController.navigate(SearchTransactions) },
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onSetBudget = { amount ->
+                            manager.sendIntent(TransactionIntent.SetBudget(amount = amount))
+                        },
+                        onClearBudget = {
+                            manager.sendIntent(TransactionIntent.ClearBudget)
+                        }
                     )
                 }
 

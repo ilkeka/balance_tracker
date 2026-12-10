@@ -7,10 +7,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.YearMonth
 import me.ilker.balance_tracker.database.DB
 import me.ilker.balance_tracker.database.DatabaseDriverFactory
 import me.ilker.balance_tracker.database.SnapshotMode
 import me.ilker.balance_tracker.sdk.BalanceTrackerSDK
+import me.ilker.balance_tracker.sdk.BudgetDomainModel
 import me.ilker.balance_tracker.sdk.ImportTransactionsResult
 import me.ilker.balance_tracker.sdk.NewTransaction
 import me.ilker.balance_tracker.sdk.TransactionCategory
@@ -32,6 +34,11 @@ internal class BalanceTrackerSDKImpl(
         .getTransactions()
         
         .asFlow().mapToList(Dispatchers.Default)
+
+    override val budgets: Flow<List<BudgetDomainModel>> = database
+        .getBudgets()
+        .asFlow()
+        .mapToList(Dispatchers.Default)
 
     override suspend fun getTransactionById(id: Long): TransactionDomainModel? = database
         .getTransactionById(id = id)
@@ -73,6 +80,11 @@ internal class BalanceTrackerSDKImpl(
     )
 
     override suspend fun deleteTransaction(id: Long) = database.deleteTransaction(id = id)
+
+    override suspend fun setBudget(
+        yearMonth: YearMonth,
+        amount: Double
+    ) = database.setBudget(yearMonth = yearMonth, amount = amount)
 
     override suspend fun importTransactions(transactions: List<NewTransaction>): ImportTransactionsResult =
         database.importTransactions(transactions = transactions)

@@ -7,6 +7,15 @@
     <string name="back">Back</string>
     <string name="balance">Balance</string>
     <string name="breakdown">Breakdown</string>
+    <string name="budget_amount">Budget amount</string>
+    <string name="budget_clear">Remove budget</string>
+    <string name="budget_edit_title">Set monthly budget</string>
+    <string name="budget_invalid_amount">Enter an amount greater than zero</string>
+    <string name="budget_left">%1$s left</string>
+    <string name="budget_monthly">Monthly budget</string>
+    <string name="budget_not_set">Not set</string>
+    <string name="budget_over">%1$s over budget</string>
+    <string name="budget_used_of">Budget: %1$s of %2$s</string>
     <string name="category">Category</string>
     <string name="category_bill">Bill</string>
     <string name="category_dining">Dining</string>
@@ -184,8 +193,8 @@
         <item quantity="other">It has %1$d transactions to share</item>
     </plurals>
     <plurals name="sync_success_added">
-        <item quantity="one">Added %1$d new transaction</item>
-        <item quantity="other">Added %1$d new transactions</item>
+        <item quantity="one">Synced %1$d change</item>
+        <item quantity="other">Synced %1$d changes</item>
     </plurals>
     <plurals name="transactions_label">
         <item quantity="one">transaction</item>

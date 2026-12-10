@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,6 +63,12 @@ import kotlinx.datetime.format.char
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.balance
 import me.ilker.balance_tracker.resources.breakdown
+import me.ilker.balance_tracker.resources.budget_edit_title
+import me.ilker.balance_tracker.resources.budget_left
+import me.ilker.balance_tracker.resources.budget_monthly
+import me.ilker.balance_tracker.resources.budget_not_set
+import me.ilker.balance_tracker.resources.budget_over
+import me.ilker.balance_tracker.resources.budget_used_of
 import me.ilker.balance_tracker.resources.expense_total
 import me.ilker.balance_tracker.resources.income_total
 import me.ilker.balance_tracker.resources.month_names
@@ -99,8 +106,12 @@ internal fun TransactionsLoadedView(
     state: TransactionState.Loaded,
     onClick: (id: Long) -> Unit,
     onSearch: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSetBudget: (Double) -> Unit,
+    onClearBudget: () -> Unit
 ) {
+    var showBudgetEditor by rememberSaveable(state.yearMonth) { mutableStateOf(false) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -118,20 +129,36 @@ internal fun TransactionsLoadedView(
             bottom = 16.dp
         )
 
-        if (state.transactions.isEmpty()) {
-            EmptyTransactions(
-                modifier = Modifier
-                    .padding(paddingValues)
-                    .padding(contentPadding)
-            )
-            return@Scaffold
-        }
-
         val balance = state.balance ?: TransactionState.Loaded.BalanceUiModel(
             balance = 0.0,
             expense = 0.0,
             income = 0.0
         )
+
+        if (state.transactions.isEmpty()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "summary") {
+                    MonthSummaryCard(
+                        balance = balance,
+                        selectedType = TransactionType.Expense,
+                        onTypeSelected = {},
+                        overallBudget = state.budget,
+                        onEditBudget = { showBudgetEditor = true }
+                    )
+                }
+
+                item(key = "empty") {
+                    EmptyTransactions()
+                }
+            }
+            return@Scaffold
+        }
         val initialPage = remember(state.yearMonth) {
             if (balance.expense == 0.0 && balance.income > 0.0) 1 else 0
         }
@@ -183,9 +210,26 @@ internal fun TransactionsLoadedView(
                 total = categoryTotals.sumOf { categoryTotal -> categoryTotal.amount },
                 categoryTotals = categoryTotals,
                 transactionsByCategory = transactionsByCategory,
+                budget = state.budget,
+                onEditBudget = { showBudgetEditor = true },
                 onClick = onClick
             )
         }
+    }
+
+    if (showBudgetEditor) {
+        BudgetEditorDialog(
+            initialAmount = state.budget,
+            onSave = { amount ->
+                onSetBudget(amount)
+                showBudgetEditor = false
+            },
+            onClear = {
+                onClearBudget()
+                showBudgetEditor = false
+            },
+            onDismiss = { showBudgetEditor = false }
+        )
     }
 }
 
@@ -194,6 +238,8 @@ private fun MonthSummaryCard(
     balance: TransactionState.Loaded.BalanceUiModel,
     selectedType: TransactionType,
     onTypeSelected: (TransactionType) -> Unit,
+    overallBudget: Double?,
+    onEditBudget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val balanceColor = when {
@@ -250,6 +296,112 @@ private fun MonthSummaryCard(
                     )
                 }
             }
+
+            if (selectedType == TransactionType.Expense) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onEditBudget
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(Res.string.budget_monthly),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(Modifier.weight(1f))
+
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(Res.string.budget_edit_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    if (overallBudget != null) {
+                        BudgetProgress(
+                            spent = balance.expense,
+                            budget = overallBudget
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(Res.string.budget_not_set),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetProgress(
+    spent: Double,
+    budget: Double,
+    modifier: Modifier = Modifier
+) {
+    val isOver = spent > budget
+    val progress = (spent / budget).toFloat().coerceIn(0f, 1f)
+    val remaining = budget - spent
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth(),
+            color = if (isOver) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(
+                    Res.string.budget_used_of,
+                    spent.toHumanReadableValue(),
+                    budget.toHumanReadableValue()
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            Text(
+                text = if (isOver) {
+                    stringResource(
+                        Res.string.budget_over,
+                        (-remaining).toHumanReadableValue()
+                    )
+                } else {
+                    stringResource(
+                        Res.string.budget_left,
+                        remaining.toHumanReadableValue()
+                    )
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isOver) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
         }
     }
 }
@@ -347,6 +499,8 @@ private fun TypeTransactionsPage(
     total: Double,
     categoryTotals: List<TransactionState.Loaded.CategoryTotalUiModel>,
     transactionsByCategory: Map<TransactionCategory, List<TransactionDomainModel>>,
+    budget: Double?,
+    onEditBudget: () -> Unit,
     onClick: (id: Long) -> Unit
 ) {
     val transactionCount = transactionsByCategory.values.sumOf { transactionsForCategory ->
@@ -367,7 +521,13 @@ private fun TypeTransactionsPage(
             MonthSummaryCard(
                 balance = balance,
                 selectedType = type,
-                onTypeSelected = onTypeSelected
+                onTypeSelected = onTypeSelected,
+                overallBudget = if (type == TransactionType.Expense) {
+                    budget
+                } else {
+                    null
+                },
+                onEditBudget = onEditBudget
             )
         }
 

@@ -9,12 +9,33 @@ package me.ilker.balance_tracker.sync
  * ordered edits. A Lamport counter is monotonic per device and combined with the merge below it
  * gives a total order, so both devices converge to the same result regardless of sync order.
  *
- * Ties are broken by [SyncedTransaction.originId], which is the id of the device that *created* the
- * record and never changes. Using a stable per-record value rather than "whoever edited last" is
- * what keeps the outcome order-independent: both devices evaluate the identical comparison.
+ * Ties are broken by `originId`, which is stable for a record: the device that created a
+ * transaction, or the device that last wrote a shared budget. Either way both devices evaluate the
+ * identical comparison, so the outcome does not depend on who syncs first.
  */
 internal object SyncedTransactionComparator {
     fun supersedes(candidate: SyncedTransaction, current: SyncedTransaction): Boolean =
-        candidate.version > current.version ||
-            (candidate.version == current.version && candidate.originId > current.originId)
+        supersedes(
+            candidateVersion = candidate.version,
+            candidateOriginId = candidate.originId,
+            currentVersion = current.version,
+            currentOriginId = current.originId
+        )
+
+    fun supersedes(candidate: SyncedBudget, current: SyncedBudget): Boolean =
+        supersedes(
+            candidateVersion = candidate.version,
+            candidateOriginId = candidate.originId,
+            currentVersion = current.version,
+            currentOriginId = current.originId
+        )
+
+    private fun supersedes(
+        candidateVersion: Long,
+        candidateOriginId: String,
+        currentVersion: Long,
+        currentOriginId: String
+    ): Boolean =
+        candidateVersion > currentVersion ||
+            (candidateVersion == currentVersion && candidateOriginId > currentOriginId)
 }

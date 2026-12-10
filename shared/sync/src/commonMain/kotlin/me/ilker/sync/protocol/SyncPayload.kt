@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import me.ilker.balance_tracker.sync.SyncSnapshot
+import me.ilker.balance_tracker.sync.SyncedBudget
 
 internal sealed class SyncProtocolException(message: String) : Exception(message) {
     /**
@@ -57,13 +58,17 @@ internal data class SealedSyncPayload(
     val protocolVersion: Int,
     val deviceId: String,
     val signature: String,
-    val transactions: List<SyncedTransactionDto>
+    val transactions: List<SyncedTransactionDto>,
+    val budgets: List<SyncedBudgetDto>
 )
 
 private val TransactionListSerializer = ListSerializer(SyncedTransactionDto.serializer())
+private val BudgetListSerializer = ListSerializer(SyncedBudgetDto.serializer())
 
 internal object SyncPayloadCodec {
-    const val Version: Int = 1
+    /** Bumped when the sealed payload gains fields, so older builds fail loudly instead of silently
+     * dropping the new data. */
+    const val Version: Int = 2
 
     private val json = Json {
         encodeDefaults = true
@@ -78,9 +83,11 @@ internal object SyncPayloadCodec {
             signature = sign(
                 secret = secret,
                 deviceId = snapshot.deviceId,
-                transactions = snapshot.transactions.map { it.toDto() }
+                transactions = snapshot.transactions.map { it.toDto() },
+                budgets = snapshot.budgets.map { it.toDto() }
             ),
-            transactions = snapshot.transactions.map { it.toDto() }
+            transactions = snapshot.transactions.map { it.toDto() },
+            budgets = snapshot.budgets.map { it.toDto() }
         )
     )
 
@@ -92,7 +99,8 @@ internal object SyncPayloadCodec {
         val expected = sign(
             secret = secret,
             deviceId = payload.deviceId,
-            transactions = payload.transactions
+            transactions = payload.transactions,
+            budgets = payload.budgets
         )
         if (!constantTimeEquals(expected.encodeToByteArray(), payload.signature.encodeToByteArray())) {
             throw SyncProtocolException.Unauthenticated
@@ -100,7 +108,8 @@ internal object SyncPayloadCodec {
 
         return SyncSnapshot(
             deviceId = payload.deviceId,
-            transactions = payload.transactions.map { it.toSynced() }
+            transactions = payload.transactions.map { it.toSynced() },
+            budgets = payload.budgets.map { it.toSynced() }
         )
     }
 
@@ -108,12 +117,41 @@ internal object SyncPayloadCodec {
      * Signs the canonical serialisation of the records rather than the sealed envelope, so reordering
      * or whitespace in the envelope cannot invalidate an otherwise valid signature.
      */
-    private suspend fun sign(secret: ByteArray, deviceId: String, transactions: List<SyncedTransactionDto>): String =
+    private suspend fun sign(
+        secret: ByteArray,
+        deviceId: String,
+        transactions: List<SyncedTransactionDto>,
+        budgets: List<SyncedBudgetDto>
+    ): String =
         hmacSha256(
             key = secret,
             message = byteArrayOf(Version.toByte(), 0) +
                 deviceId.encodeToByteArray() +
                 byteArrayOf(0) +
-                json.encodeToString(TransactionListSerializer, transactions).encodeToByteArray()
+                json.encodeToString(TransactionListSerializer, transactions).encodeToByteArray() +
+                byteArrayOf(0) +
+                json.encodeToString(BudgetListSerializer, budgets).encodeToByteArray()
         ).toHex()
 }
+
+@Serializable
+internal data class SyncedBudgetDto(
+    val yearMonth: String,
+    val amount: Double,
+    val version: Long,
+    val originId: String
+)
+
+internal fun SyncedBudget.toDto() = SyncedBudgetDto(
+    yearMonth = yearMonth,
+    amount = amount,
+    version = version,
+    originId = originId
+)
+
+internal fun SyncedBudgetDto.toSynced() = SyncedBudget(
+    yearMonth = yearMonth,
+    amount = amount,
+    version = version,
+    originId = originId
+)

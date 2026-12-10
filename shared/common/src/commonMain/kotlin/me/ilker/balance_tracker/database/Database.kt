@@ -3,9 +3,11 @@ package me.ilker.balance_tracker.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import app.cash.sqldelight.db.SqlDriver
+import kotlinx.datetime.YearMonth
 import me.ilker.balance_tracker.Database
 import me.ilker.balance_tracker.Pairing
 import me.ilker.balance_tracker.Transactions
+import me.ilker.balance_tracker.sdk.BudgetDomainModel
 import me.ilker.balance_tracker.sdk.ImportTransactionsResult
 import me.ilker.balance_tracker.sdk.NewTransaction
 import me.ilker.balance_tracker.sdk.TransactionCategory
@@ -15,6 +17,7 @@ import me.ilker.balance_tracker.sync.LinkedDevice
 import me.ilker.balance_tracker.sync.MergeStats
 import me.ilker.balance_tracker.sync.SyncImportResult
 import me.ilker.balance_tracker.sync.SyncSnapshot
+import me.ilker.balance_tracker.sync.SyncedBudget
 import me.ilker.balance_tracker.sync.SyncedTransaction
 import me.ilker.balance_tracker.sync.SyncedTransactionComparator
 import me.ilker.balance_tracker.sync.generateSyncId
@@ -46,6 +49,7 @@ internal class DB(driver: SqlDriver) {
         )
     )
     private val transactionQueries = database.transactionQueries
+    private val budgetQueries = database.budgetQueries
     private val deviceQueries = database.deviceQueries
     private val pairingQueries = database.pairingQueries
     private var cachedDeviceId: String? = null
@@ -129,6 +133,28 @@ internal class DB(driver: SqlDriver) {
                 originId = originId
             )
         }
+
+    internal fun getBudgets() = budgetQueries
+        .getBudgets { yearMonth, amount ->
+            BudgetDomainModel(
+                yearMonth = YearMonth.parse(yearMonth),
+                amount = amount
+            )
+        }
+
+    internal suspend fun setBudget(
+        yearMonth: YearMonth,
+        amount: Double
+    ) {
+        database.transactionWithResult<Unit> {
+            budgetQueries.insertOrReplaceBudget(
+                yearMonth = yearMonth.toString(),
+                amount = amount,
+                version = nextVersion(),
+                originId = ensureDeviceId()
+            )
+        }
+    }
 
     internal suspend fun addTransaction(
         amount: Double,
@@ -248,7 +274,20 @@ internal class DB(driver: SqlDriver) {
             }.executeAsList()
                 .filter { mode == SnapshotMode.Backup || it.originId == localDeviceId }
 
-            SyncSnapshot(deviceId = localDeviceId, transactions = transactions)
+            val budgets = budgetQueries.getSyncedBudgets { yearMonth, amount, version, originId ->
+                SyncedBudget(
+                    yearMonth = yearMonth,
+                    amount = amount,
+                    version = version,
+                    originId = originId
+                )
+            }.executeAsList()
+
+            SyncSnapshot(
+                deviceId = localDeviceId,
+                transactions = transactions,
+                budgets = budgets
+            )
         }
 
     internal suspend fun importSnapshot(
@@ -267,6 +306,8 @@ internal class DB(driver: SqlDriver) {
         var updated = 0
         var unchanged = 0
         var ignored = 0
+        var budgetsInserted = 0
+        var budgetsUpdated = 0
         var highestRemoteVersion = 0L
 
         remote.transactions.forEach { incoming ->
@@ -344,6 +385,34 @@ internal class DB(driver: SqlDriver) {
             if (stored.version > highestRemoteVersion) highestRemoteVersion = stored.version
         }
 
+        // Budgets are shared settings rather than rows owned by one device, so both devices may
+        // update any of them. The Lamport version still decides which copy wins.
+        remote.budgets.forEach { incoming ->
+            val local = budgetQueries.getBudget(
+                yearMonth = incoming.yearMonth
+            ) { _, amount, version, originId ->
+                SyncedBudget(
+                    yearMonth = incoming.yearMonth,
+                    amount = amount,
+                    version = version,
+                    originId = originId
+                )
+            }.executeAsOneOrNull()
+
+            if (local == null || SyncedTransactionComparator.supersedes(candidate = incoming, current = local)) {
+                budgetQueries.insertOrReplaceBudget(
+                    yearMonth = incoming.yearMonth,
+                    amount = incoming.amount,
+                    version = incoming.version,
+                    originId = incoming.originId
+                )
+
+                if (local == null) budgetsInserted++ else budgetsUpdated++
+            }
+
+            if (incoming.version > highestRemoteVersion) highestRemoteVersion = incoming.version
+        }
+
         // Keep our counter ahead of everything we have ever observed, otherwise the next local
         // edit could be assigned a version that loses to a record we just accepted.
         if (highestRemoteVersion > currentLamport()) {
@@ -355,7 +424,9 @@ internal class DB(driver: SqlDriver) {
                 inserted = inserted,
                 updated = updated,
                 unchanged = unchanged,
-                ignored = ignored
+                ignored = ignored,
+                budgetsInserted = budgetsInserted,
+                budgetsUpdated = budgetsUpdated
             )
         )
     }

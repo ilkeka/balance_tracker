@@ -1,12 +1,16 @@
 package me.ilker.balance_tracker.sdk
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.YearMonth
 import me.ilker.balance_tracker.sync.LinkedDevice
 import me.ilker.balance_tracker.sync.SyncImportResult
 import me.ilker.balance_tracker.sync.SyncSnapshot
 
 interface BalanceTrackerSDK {
     val transactions: Flow<List<TransactionDomainModel>>
+
+    /** The overall spending limit for each month that has one. */
+    val budgets: Flow<List<BudgetDomainModel>>
 
     /** Stable id for this installation, used as the merge tiebreak and to identify a peer. */
     suspend fun deviceId(): String
@@ -34,6 +38,16 @@ interface BalanceTrackerSDK {
         category: TransactionCategory,
         description: String?
     ): Long
+
+    /**
+     * Sets the overall spending limit for [yearMonth]. An [amount] of zero clears the limit and is
+     * synced as such.
+     */
+    @Throws(Exception::class)
+    suspend fun setBudget(
+        yearMonth: YearMonth,
+        amount: Double
+    )
 
     suspend fun deleteTransaction(
         id: Long

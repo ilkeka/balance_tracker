@@ -7,6 +7,15 @@
     <string name="back">Indietro</string>
     <string name="balance">Saldo</string>
     <string name="breakdown">Ripartizione</string>
+    <string name="budget_amount">Importo budget</string>
+    <string name="budget_clear">Rimuovi budget</string>
+    <string name="budget_edit_title">Imposta budget mensile</string>
+    <string name="budget_invalid_amount">Inserisci un importo maggiore di zero</string>
+    <string name="budget_left">%1$s rimanenti</string>
+    <string name="budget_monthly">Budget mensile</string>
+    <string name="budget_not_set">Non impostato</string>
+    <string name="budget_over">%1$s oltre il budget</string>
+    <string name="budget_used_of">Budget: %1$s di %2$s</string>
     <string name="category">Categoria</string>
     <string name="category_bill">Bolletta</string>
     <string name="category_dining">Ristorante</string>
@@ -184,8 +193,8 @@
         <item quantity="other">Ha %1$d transazioni da condividere</item>
     </plurals>
     <plurals name="sync_success_added">
-        <item quantity="one">Aggiunta %1$d nuova transazione</item>
-        <item quantity="other">Aggiunte %1$d nuove transazioni</item>
+        <item quantity="one">Sincronizzata %1$d modifica</item>
+        <item quantity="other">Sincronizzate %1$d modifiche</item>
     </plurals>
     <plurals name="transactions_label">
         <item quantity="one">transazione</item>

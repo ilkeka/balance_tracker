@@ -15,7 +15,9 @@ sealed class TransactionState : State {
         val balance: BalanceUiModel?,
         val previousMonth: PreviousMonthUiModel,
         val categoryTotals: List<CategoryTotalUiModel>,
-        val transactions: Map<LocalDate, List<TransactionDomainModel>>
+        val transactions: Map<LocalDate, List<TransactionDomainModel>>,
+        /** Overall spending limit for this month, or null when the user has not set one. */
+        val budget: Double? = null
     ) : TransactionState() {
         data class BalanceUiModel(
             val balance: Double,

@@ -63,6 +63,46 @@ class MessageFramingTest {
     }
 
     /**
+     * BLE stacks retransmit, so the same sequence can arrive twice. A duplicate must replace the
+     * earlier copy instead of making the assembler believe it has one chunk more than it does: that
+     * used to assemble a message with a hole in it, which could never authenticate.
+     */
+    @Test
+    fun duplicateChunksDoNotCorruptOrCompleteTheMessageEarly() {
+        val payload = ByteArray(300) { (it % 251).toByte() }
+        val chunks = payload.toChunks(maxFrameSize = 100)
+
+        val assembler = MessageAssembler()
+        assertNull(assembler.accept(chunks[0]))
+        assertNull(assembler.accept(chunks[0]))
+        assertNull(assembler.accept(chunks[1]))
+        assertNull(assembler.accept(chunks[2]))
+        assertContentEquals(payload, assembler.accept(chunks[3]))
+    }
+
+    /**
+     * A sequence outside the advertised total can never belong to the message. Accepting it would let
+     * the buffered map grow past `total` and assemble a truncated body.
+     */
+    @Test
+    fun aSequenceOutsideTheAdvertisedTotalIsRejected() {
+        assertFailsWith<SyncProtocolException.MalformedChunk> {
+            MessageAssembler().accept(frameOf(sequence = 3, total = 3, size = 4))
+        }
+    }
+
+    /** Only one message is in flight per link, so a differing total is a corrupt stream. */
+    @Test
+    fun aChunkFromADifferentMessageIsRejectedInsteadOfMixedIn() {
+        val assembler = MessageAssembler()
+        assembler.accept(frameOf(sequence = 0, total = 3, size = 4))
+
+        assertFailsWith<SyncProtocolException.MalformedChunk> {
+            assembler.accept(frameOf(sequence = 1, total = 4, size = 4))
+        }
+    }
+
+    /**
      * The budget is what the link can carry in one write or notification, so the header counts too.
      * Sending `budget + 4` bytes is what the peer's controller rejects or truncates, and a truncated
      * last chunk is exactly the kind of silent stall that leaves a transfer running forever.
