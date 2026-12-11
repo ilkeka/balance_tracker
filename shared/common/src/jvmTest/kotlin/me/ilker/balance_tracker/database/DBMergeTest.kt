@@ -3,12 +3,14 @@ package me.ilker.balance_tracker.database
 import app.cash.sqldelight.async.coroutines.synchronous
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.YearMonth
 import me.ilker.balance_tracker.Database
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sync.MergeStats
 import me.ilker.balance_tracker.sync.SyncImportResult
 import me.ilker.balance_tracker.sync.SyncSnapshot
+import me.ilker.balance_tracker.sync.SyncedBudget
 import me.ilker.balance_tracker.sync.SyncedTransaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -308,5 +310,105 @@ class DBMergeTest {
         assertEquals(2, rows.size)
         assertEquals(1, rows.count { it.originId == restoredDeviceId })
         assertEquals(1, rows.count { it.originId == "remote" })
+    }
+
+    private fun budget(
+        yearMonth: String,
+        amount: Double,
+        version: Long,
+        originId: String = "remote"
+    ) = SyncedBudget(
+        yearMonth = yearMonth,
+        amount = amount,
+        version = version,
+        originId = originId
+    )
+
+    private fun budgetSnapshot(vararg budgets: SyncedBudget) =
+        SyncSnapshot(deviceId = "remote", transactions = emptyList(), budgets = budgets.toList())
+
+    @Test
+    fun importingBudgetsStoresOneLimitPerMonth() = runTest {
+        val db = inMemoryDb()
+
+        val stats = merge(
+            db,
+            budgetSnapshot(
+                budget(yearMonth = "2026-01", amount = 500.0, version = 1),
+                budget(yearMonth = "2026-02", amount = 120.0, version = 2)
+            )
+        )
+
+        assertEquals(2, stats.budgetsInserted)
+
+        val budgets = db.getBudgets().executeAsList()
+        assertEquals(2, budgets.size)
+        assertEquals(500.0, budgets.single { it.yearMonth == YearMonth(2026, 1) }.amount)
+        assertEquals(120.0, budgets.single { it.yearMonth == YearMonth(2026, 2) }.amount)
+    }
+
+    @Test
+    fun aNewerBudgetSupersedesTheLocalOne() = runTest {
+        val db = inMemoryDb()
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 100.0, version = 1)))
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 250.0, version = 2)))
+
+        assertEquals(250.0, db.getBudgets().executeAsList().single().amount)
+    }
+
+    @Test
+    fun aStaleBudgetCannotOverwriteANewerLocalOne() = runTest {
+        val db = inMemoryDb()
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 250.0, version = 2)))
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 100.0, version = 1)))
+
+        assertEquals(250.0, db.getBudgets().executeAsList().single().amount)
+    }
+
+    @Test
+    fun equalVersionBudgetsUseTheOriginIdTiebreak() = runTest {
+        val db = inMemoryDb()
+        merge(
+            db,
+            budgetSnapshot(
+                budget(yearMonth = "2026-01", amount = 100.0, version = 1, originId = "a"),
+                budget(yearMonth = "2026-01", amount = 200.0, version = 1, originId = "b")
+            )
+        )
+
+        assertEquals(200.0, db.getBudgets().executeAsList().single().amount)
+    }
+
+    @Test
+    fun clearingABudgetIsMergedAsZero() = runTest {
+        val db = inMemoryDb()
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 120.0, version = 1)))
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 0.0, version = 2)))
+
+        assertEquals(0.0, db.getBudgets().executeAsList().single().amount)
+    }
+
+    @Test
+    fun liveExportContainsEveryBudget() = runTest {
+        val db = inMemoryDb()
+        db.setBudget(yearMonth = YearMonth(2026, 1), amount = 400.0)
+        db.setBudget(yearMonth = YearMonth(2026, 2), amount = 90.0)
+
+        val exported = db.exportSnapshot(SnapshotMode.Live)
+
+        assertEquals(2, exported.budgets.size)
+        assertTrue(exported.budgets.any { it.yearMonth == "2026-01" && it.amount == 400.0 })
+        assertTrue(exported.budgets.any { it.yearMonth == "2026-02" && it.amount == 90.0 })
+    }
+
+    @Test
+    fun budgetEditsAdvanceTheLamportClock() = runTest {
+        val db = inMemoryDb()
+        merge(db, budgetSnapshot(budget(yearMonth = "2026-01", amount = 100.0, version = 7)))
+        db.setBudget(yearMonth = YearMonth(2026, 1), amount = 300.0)
+
+        val exported = db.exportSnapshot(SnapshotMode.Live)
+        val budget = exported.budgets.single { it.yearMonth == "2026-01" }
+        assertEquals(8, budget.version)
     }
 }

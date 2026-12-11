@@ -1,0 +1,23 @@
+CREATE TABLE Budget (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    yearMonth TEXT NOT NULL,
+    amount REAL NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    originId TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX idx_budget_month ON Budget(yearMonth);
+
+getBudgets:
+SELECT yearMonth, amount FROM Budget;
+
+getBudget:
+SELECT yearMonth, amount, version, originId FROM Budget
+WHERE yearMonth = :yearMonth;
+
+getSyncedBudgets:
+SELECT yearMonth, amount, version, originId FROM Budget;
+
+insertOrReplaceBudget:
+INSERT OR REPLACE INTO Budget(yearMonth, amount, version, originId)
+VALUES (:yearMonth, :amount, :version, :originId);

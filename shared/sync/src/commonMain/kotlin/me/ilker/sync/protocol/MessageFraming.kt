@@ -4,8 +4,10 @@ package me.ilker.sync.protocol
  * Reassembles a message that was split into transport-sized chunks.
  *
  * BLE characteristics move far less data than a snapshot needs (an MTU is typically 20 to 500
- * bytes), so every message is chunked. Chunks may arrive out of order or interleaved, hence the
- * sequence numbers and the [total] count.
+ * bytes), so every message is chunked. Chunks may arrive out of order or be duplicated by a retrying
+ * stack, hence the sequence numbers and the [total] count. Only one message is ever in flight on a
+ * link, so a chunk whose [total] disagrees with the message being assembled is a corrupt stream
+ * rather than the start of a new message.
  *
  * Header layout, big-endian: `[sequence: 2][total: 2][payload...]`.
  */
@@ -14,10 +16,16 @@ internal class MessageAssembler(
 ) {
     private var chunks: MutableMap<Int, ByteArray>? = null
     private var expectedTotal: Int = 0
+    private var receivedBytes: Int = 0
 
     /**
      * Feeds one chunk and returns a message once the final chunk of a sequence arrives, otherwise
      * null. A message that would exceed [maxMessageSize] is rejected rather than buffered.
+     *
+     * Completion is driven by having every sequence number from zero to [expectedTotal] - 1, not by
+     * counting distinct chunks. Counting alone would assemble a message that is missing one chunk
+     * while an out-of-range or duplicate sequence made the count match, which surfaced as corrupt
+     * snapshots that could never authenticate.
      */
     fun accept(chunk: ByteArray): ByteArray? {
         if (chunk.size < HeaderSize) throw SyncProtocolException.MalformedChunk
@@ -25,6 +33,9 @@ internal class MessageAssembler(
         val sequence = ((chunk[0].toInt() and 0xFF) shl 8) or (chunk[1].toInt() and 0xFF)
         val total = ((chunk[2].toInt() and 0xFF) shl 8) or (chunk[3].toInt() and 0xFF)
         if (total == 0) throw SyncProtocolException.MalformedChunk
+        // A sequence outside the advertised total can never be part of this message. Accepting it
+        // would let the map grow past `total` and assemble a truncated body.
+        if (sequence >= total) throw SyncProtocolException.MalformedChunk
 
         val payload = chunk.copyOfRange(HeaderSize, chunk.size)
 
@@ -33,16 +44,36 @@ internal class MessageAssembler(
             expectedTotal = total
         }
 
-        if (pending.size + payload.size > maxMessageSize) {
+        // The transport carries one message at a time, so a different total means the stream is
+        // corrupt. Failing loudly is better than assembling two messages into one.
+        if (total != expectedTotal) {
+            reset()
+            throw SyncProtocolException.MalformedChunk
+        }
+
+        val previous = pending[sequence]
+        val added = payload.size - (previous?.size ?: 0)
+        if (receivedBytes + added > maxMessageSize) {
             reset()
             throw SyncProtocolException.MessageTooLarge
         }
 
+        // A retransmitted chunk replaces the earlier copy, so duplicates are idempotent instead of
+        // making the count exceed the total.
         pending[sequence] = payload
+        receivedBytes += added
+
         if (pending.size < expectedTotal) return null
 
-        val assembled = (0 until expectedTotal).fold(ByteArray(0)) { acc, index ->
-            acc + (pending[index] ?: throw SyncProtocolException.MissingChunk)
+        val assembled = ByteArray(receivedBytes)
+        var offset = 0
+        for (index in 0 until expectedTotal) {
+            val part = pending[index] ?: run {
+                reset()
+                throw SyncProtocolException.MissingChunk
+            }
+            part.copyInto(assembled, destinationOffset = offset)
+            offset += part.size
         }
         reset()
         return assembled
@@ -51,6 +82,7 @@ internal class MessageAssembler(
     fun reset() {
         chunks = null
         expectedTotal = 0
+        receivedBytes = 0
     }
 
     companion object {

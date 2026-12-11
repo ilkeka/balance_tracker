@@ -1,0 +1,20 @@
+CREATE TABLE BudgetMonth (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    yearMonth TEXT NOT NULL,
+    amount REAL NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    originId TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX idx_budget_month ON BudgetMonth(yearMonth);
+
+-- The previous schema held one recurring overall limit plus per-category limits. The new schema is
+-- one limit per calendar month, so only the overall limit survives and becomes this month's limit.
+INSERT INTO BudgetMonth(yearMonth, amount, version, originId)
+SELECT strftime('%Y-%m', 'now'), amount, version, originId
+FROM Budget
+WHERE isOverall = 1;
+
+DROP TABLE Budget;
+
+ALTER TABLE BudgetMonth RENAME TO Budget;

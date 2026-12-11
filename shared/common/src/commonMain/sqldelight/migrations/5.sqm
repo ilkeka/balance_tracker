@@ -1,0 +1,10 @@
+CREATE TABLE Budget (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    isOverall INTEGER NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    originId TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX idx_budget_scope ON Budget(isOverall, category);

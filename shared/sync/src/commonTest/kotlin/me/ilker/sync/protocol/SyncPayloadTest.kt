@@ -6,6 +6,7 @@ import kotlinx.coroutines.coroutineScope
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sync.SyncSnapshot
+import me.ilker.balance_tracker.sync.SyncedBudget
 import me.ilker.balance_tracker.sync.SyncedTransaction
 import me.ilker.sync.transport.SyncTransport
 import kotlin.test.Test
@@ -82,6 +83,34 @@ class SyncPayloadCodecTest {
         )
 
         assertTrue(opened.transactions.isEmpty())
+    }
+
+    @Test
+    fun budgetsRoundTripAndAreSigned() = runTestCompat {
+        val secret = randomBytes(32)
+        val snapshot = SyncSnapshot(
+            deviceId = "device-a",
+            transactions = listOf(record("a", 1, "device-a")),
+            budgets = listOf(
+                SyncedBudget(yearMonth = "2026-01", amount = 500.0, version = 2, originId = "device-a"),
+                SyncedBudget(
+                    yearMonth = "2026-02",
+                    amount = 120.0,
+                    version = 3,
+                    originId = "device-a"
+                )
+            )
+        )
+
+        val sealed = SyncPayloadCodec.seal(secret, snapshot)
+        val opened = SyncPayloadCodec.open(secret = secret, sealed = sealed)
+
+        assertContentEquals(snapshot.budgets, opened.budgets)
+
+        val tampered = sealed.replace("500.0", "900.0")
+        assertFailsWith<SyncProtocolException.Unauthenticated> {
+            SyncPayloadCodec.open(secret = secret, sealed = tampered)
+        }
     }
 
     @Test

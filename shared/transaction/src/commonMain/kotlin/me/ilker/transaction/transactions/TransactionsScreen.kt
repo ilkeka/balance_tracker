@@ -12,7 +12,9 @@ fun TransactionsScreen(
     state: State<TransactionState>,
     onClick: (id: Long) -> Unit,
     onSearch: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSetBudget: (Double) -> Unit,
+    onClearBudget: () -> Unit
 ) {
     when (val currentState = state.value) {
         TransactionState.InitialState -> TransactionsInitialView(
@@ -23,7 +25,9 @@ fun TransactionsScreen(
             state = currentState,
             onClick = onClick,
             onSearch = onSearch,
-            onBack = onBack
+            onBack = onBack,
+            onSetBudget = onSetBudget,
+            onClearBudget = onClearBudget
         )
     }
 }

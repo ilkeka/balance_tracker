@@ -325,8 +325,8 @@ private class AndroidBleSyncLink(
         val currentServer = server ?: return
         val characteristic = dataCharacteristic ?: return
 
-        val inbound = Channel<ByteArray>(Channel.BUFFERED)
-        session.inbound = inbound
+        val inbox = ChunkInbox()
+        session.inbound = inbox
         session.preparedWrites.clear()
         // A quick reconnect can reuse the server-side session, and the old MTU says nothing about the
         // new link. The peer re-negotiates after subscribing, and the callback raises it again.
@@ -338,12 +338,12 @@ private class AndroidBleSyncLink(
                 server = currentServer,
                 characteristic = characteristic,
                 session = session,
-                inbound = inbound
+                inbox = inbox
             )
         )
         if (queued.isFailure) {
-            if (session.inbound === inbound) session.inbound = null
-            inbound.close()
+            if (session.inbound === inbox) session.inbound = null
+            inbox.close()
         }
     }
 
@@ -357,7 +357,7 @@ private class AndroidBleSyncLink(
                         SyncTransportException.Disconnected("the peer disconnected")
                     )
                     session.pendingNotification = null
-                    session.inbound?.close(SyncTransportException.Disconnected("the peer disconnected"))
+                    session.inbound?.close()
                     session.inbound = null
                 }
                 return
@@ -440,8 +440,13 @@ private class AndroidBleSyncLink(
                 // malformed chunks.
                 session.preparedWrites
                     .getOrPut(characteristic.uuid) { mutableMapOf() }[offset] = value ?: ByteArray(0)
-            } else {
-                session.inbound?.trySend(value ?: ByteArray(0))
+            } else if (!session.deliver(value ?: ByteArray(0))) {
+                // No session is attached to this connection yet, or it has already been closed. Report
+                // the failure instead of acknowledging bytes that were never delivered, so the peer
+                // fails fast rather than waiting for chunks that will never arrive.
+                Log.w(LogTag, "Write from ${device.address} had no active session")
+                if (responseNeeded) respond(device, requestId, BluetoothGatt.GATT_FAILURE)
+                return
             }
             if (responseNeeded) respond(device, requestId, BluetoothGatt.GATT_SUCCESS)
         }
@@ -456,7 +461,11 @@ private class AndroidBleSyncLink(
             if (execute) {
                 session.preparedWrites.remove(SyncService.Data)?.let { chunks ->
                     val assembled = assemblePreparedWrite(chunks)
-                    if (assembled.isNotEmpty()) session.inbound?.trySend(assembled)
+                    if (assembled.isNotEmpty() && !session.deliver(assembled)) {
+                        Log.w(LogTag, "Prepared write from ${device.address} had no active session")
+                        respond(device, requestId, BluetoothGatt.GATT_FAILURE)
+                        return
+                    }
                 }
             } else {
                 session.preparedWrites.clear()
@@ -644,7 +653,7 @@ private class ServedSession(val device: BluetoothDevice) {
      * reuse the connection, and the previous session's channel is already closed.
      */
     @Volatile
-    var inbound: Channel<ByteArray>? = null
+    var inbound: ChunkInbox? = null
 
     /** Chunks of a write that is too long for one ATT packet, keyed by their offset. */
     val preparedWrites = mutableMapOf<UUID, MutableMap<Int, ByteArray>>()
@@ -652,6 +661,15 @@ private class ServedSession(val device: BluetoothDevice) {
     /** Whether the peer has written the notification-enable value to the CCCD. */
     @Volatile
     var notificationsEnabled: Boolean = false
+
+    /**
+     * Hands one chunk to the session reader.
+     *
+     * Returns false when there is no reader attached, which the server reports back to the peer as a
+     * failed write. Silently dropping the chunk is what used to make a session stall with no error on
+     * either side.
+     */
+    fun deliver(chunk: ByteArray): Boolean = inbound?.deliver(chunk) == true
 
     /**
      * Largest frame that fits the MTU this peer negotiated, header included.
@@ -698,7 +716,7 @@ private class ServerBleTransport(
     /** The characteristic registered with the server, which notifications have to be sent on. */
     private val characteristic: BluetoothGattCharacteristic,
     private val session: ServedSession,
-    private val inbound: Channel<ByteArray>
+    private val inbox: ChunkInbox
 ) : SyncTransport {
     private val writeMutex = Mutex()
 
@@ -765,15 +783,14 @@ private class ServerBleTransport(
         }
     }
 
-    override suspend fun read(): ByteArray = inbound.receive()
-        ?: throw SyncTransportException.Disconnected("the peer disconnected")
+    override suspend fun read(): ByteArray = inbox.receive()
 
     override suspend fun close() {
         // Cleared before closing so a peer that reconnects immediately can start the next session;
         // the identity check keeps a late close from detaching a newer transport.
-        if (session.inbound === inbound) session.inbound = null
+        if (session.inbound === inbox) session.inbound = null
         runCatching { server.cancelConnection(session.device) }
-        inbound.close()
+        inbox.close()
     }
 
     private companion object {
@@ -797,7 +814,13 @@ private class ClientBleTransport(
     private val remote: BluetoothDevice
 ) : SyncTransport {
     private val writeMutex = Mutex()
-    private val inbound = Channel<ByteArray>(Channel.BUFFERED)
+
+    /**
+     * Unbounded for the same reason as the serving side: both peers stream a snapshot at once, so
+     * the peer's notifications arrive while this side is still writing. A bounded queue would
+     * discard the overflow and leave the transfer waiting for chunks that were dropped locally.
+     */
+    private val inbox = ChunkInbox()
     private val connected = CompletableDeferred<Unit>()
     private val negotiatedMtu = CompletableDeferred<Int>()
 
@@ -831,7 +854,7 @@ private class ClientBleTransport(
                             SyncTransportException.NotReachable("the connection dropped while connecting")
                         )
                     }
-                    inbound.close(SyncTransportException.Disconnected("the peer disconnected"))
+                    inbox.close()
                 }
             }
         }
@@ -915,8 +938,23 @@ private class ClientBleTransport(
             negotiatedMtu.complete(usable)
         }
 
+        /**
+         * API 33+ delivers the notified bytes as a parameter instead of writing them into the
+         * [BluetoothGattCharacteristic]. Reading `characteristic.value` in that case is documented as
+         * unreliable (it may already hold a later value), so the value parameter is used directly.
+         */
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            inbox.deliver(value)
+        }
+
+        /** Pre-33 path: the framework has already copied the notification into the characteristic. */
+        @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            characteristic.value?.let { inbound.trySend(it) }
+            characteristic.value?.let { inbox.deliver(it) }
         }
 
         override fun onCharacteristicWrite(
@@ -1015,8 +1053,7 @@ private class ClientBleTransport(
         }
     }
 
-    override suspend fun read(): ByteArray = inbound.receive()
-        ?: throw SyncTransportException.Disconnected("the peer disconnected")
+    override suspend fun read(): ByteArray = inbox.receive()
 
     override suspend fun close() {
         val current = gatt
@@ -1025,7 +1062,7 @@ private class ClientBleTransport(
             current?.disconnect()
             current?.close()
         }
-        inbound.close()
+        inbox.close()
     }
 }
 

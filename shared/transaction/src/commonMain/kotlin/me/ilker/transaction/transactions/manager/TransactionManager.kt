@@ -3,8 +3,9 @@ package me.ilker.transaction.transactions.manager
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 import kotlinx.datetime.yearMonth
@@ -20,18 +21,30 @@ import me.ilker.transaction.transactions.TransactionState
 import me.ilker.transaction.transactions.totalsForMonth
 
 class TransactionManager(
-    sdk: BalanceTrackerSDK,
+    private val sdk: BalanceTrackerSDK,
     yearMonth: String
 ) : Manager<TransactionState, TransactionIntent, TransactionSideEffect>() {
     private val transactionMonth: YearMonth = YearMonth.parse(yearMonth)
 
     override fun sendIntent(intent: TransactionIntent) {
+        when (intent) {
+            is TransactionIntent.SetBudget -> saveBudget(amount = intent.amount)
+            TransactionIntent.ClearBudget -> saveBudget(amount = 0.0)
+        }
+    }
 
+    private fun saveBudget(amount: Double) {
+        scope.launch {
+            sdk.setBudget(
+                yearMonth = transactionMonth,
+                amount = amount.round(2)
+            )
+        }
     }
 
     override val state: StateFlow<TransactionState> = sdk
         .transactions
-        .map { transactions ->
+        .combine(sdk.budgets) { transactions, budgets ->
             val normalizedTransactions = transactions.map { transaction ->
                 transaction.copy(amount = transaction.amount.round(2))
             }
@@ -48,6 +61,11 @@ class TransactionManager(
             val currentTotals = normalizedTransactions.totalsForMonth(transactionMonth)
             val previousYearMonth = transactionMonth.minusMonth()
             val previousTotals = normalizedTransactions.totalsForMonth(previousYearMonth)
+
+            val budget = budgets
+                .firstOrNull { budget -> budget.yearMonth == transactionMonth }
+                ?.amount
+                ?.takeIf { amount -> amount > 0.0 }
 
             TransactionState.Loaded(
                 yearMonth = transactionMonth,
@@ -79,7 +97,8 @@ class TransactionManager(
                             { -it.amount }
                         )
                     ),
-                transactions = transactionsSorted
+                transactions = transactionsSorted,
+                budget = budget
             )
         }
         .stateIn(

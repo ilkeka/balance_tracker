@@ -24,16 +24,35 @@ data class SyncedTransaction(
 )
 
 /**
- * The transactions one device contributes to a sync.
+ * The overall spending limit for one calendar month, plus the metadata required to merge it across
+ * devices.
  *
- * Each device sends only the rows it created. Rows received from the peer are stored and shown, but
- * are never echoed back: only their author can change them. A snapshot is exchanged in full on every
- * sync rather than as a delta, which needs no per-peer cursor to be persisted.
+ * Unlike transactions, budgets are shared settings rather than rows owned by their author: either
+ * device may edit any budget. [yearMonth] is the ISO month (`2026-01`). An [amount] of zero means the
+ * month has no limit, so clearing one still has a version that can win a merge.
+ */
+@Serializable
+data class SyncedBudget(
+    val yearMonth: String,
+    val amount: Double,
+    val version: Long,
+    val originId: String
+)
+
+/**
+ * The transactions one device contributes to a sync, plus the shared per-month spending limits.
+ *
+ * Each device sends only the transaction rows it created. Rows received from the peer are stored and
+ * shown, but are never echoed back: only their author can change them. Budgets are not per-device
+ * rows, so both devices send their whole budget set; equal versions merge to no change. A snapshot is
+ * exchanged in full on every sync rather than as a delta, which needs no per-peer cursor to be
+ * persisted.
  */
 @Serializable
 data class SyncSnapshot(
     val deviceId: String,
-    val transactions: List<SyncedTransaction>
+    val transactions: List<SyncedTransaction>,
+    val budgets: List<SyncedBudget> = emptyList()
 )
 
 data class MergeStats(
@@ -41,9 +60,11 @@ data class MergeStats(
     val updated: Int,
     val unchanged: Int,
     /** Rows the sender did not own, so they were deliberately not applied. */
-    val ignored: Int = 0
+    val ignored: Int = 0,
+    val budgetsInserted: Int = 0,
+    val budgetsUpdated: Int = 0
 ) {
-    val applied: Int get() = inserted + updated
+    val applied: Int get() = inserted + updated + budgetsInserted + budgetsUpdated
 }
 
 sealed interface SyncImportResult {
