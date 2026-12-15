@@ -77,7 +77,7 @@ internal class DB(driver: SqlDriver) {
 
     internal suspend fun savePairing(secret: String, linkedDevice: LinkedDevice?) {
         // Written in two steps rather than with INSERT OR REPLACE: replacing the row would also wipe
-        // the last-sync timestamp that a normal sync writes just after remembering the peer.
+        // the last-sync timestamp and the delta cursor that a normal sync updates.
         database.transactionWithResult<Unit> {
             val existing = pairingQueries.getPairing().executeAsOneOrNull()
             if (existing == null) {
@@ -88,15 +88,26 @@ internal class DB(driver: SqlDriver) {
                     peerFingerprint = linkedDevice?.fingerprint.orEmpty()
                 )
             } else {
+                // The cursor describes one peer's ledger. A new secret or a different peer makes it
+                // meaningless, so the next sync has to send everything again. Learning the device id
+                // of a peer that was paired out of band is not a change: same secret, same ledger.
+                val peerChanged = existing.secret != secret ||
+                    (existing.peerDeviceId != null &&
+                        linkedDevice != null &&
+                        existing.peerDeviceId != linkedDevice.deviceId)
                 pairingQueries.updatePairing(
                     secret = secret,
                     peerDeviceId = linkedDevice?.deviceId,
                     peerAlias = linkedDevice?.alias.orEmpty(),
                     peerFingerprint = linkedDevice?.fingerprint.orEmpty()
                 )
+                if (peerChanged) pairingQueries.resetPeerSyncedVersion(version = 0)
             }
         }
     }
+
+    /** How much of the peer's own ledger this device has already applied. */
+    internal suspend fun appliedPeerVersion(): Long = pairing()?.peerSyncedVersion ?: 0L
 
     internal suspend fun lastSyncedAt(): Long? = pairing()?.lastSyncedAt
 
@@ -256,39 +267,51 @@ internal class DB(driver: SqlDriver) {
         )
     }
 
-    internal suspend fun exportSnapshot(mode: SnapshotMode = SnapshotMode.Backup): SyncSnapshot =
-        database.transactionWithResult {
-            val localDeviceId = ensureDeviceId()
-            val transactions = transactionQueries.getAllSyncedTransactions { _, amount, dateTime, type, category, description, syncId, version, originId, isDeleted ->
-                SyncedTransaction(
-                    syncId = syncId,
-                    amount = amount,
-                    dateTime = dateTime,
-                    type = type,
-                    category = category,
-                    description = description,
-                    version = version,
-                    originId = originId,
-                    isDeleted = isDeleted != 0L
-                )
-            }.executeAsList()
-                .filter { mode == SnapshotMode.Backup || it.originId == localDeviceId }
+    /**
+     * The records to hand to another device.
+     *
+     * [SnapshotMode.Live] sends only rows this device authored, and [sinceVersion] narrows that to
+     * the ones the peer has not applied yet: a modification and a soft delete both get a newer
+     * version, so the same filter covers inserts, updates and tombstones. Passing zero exports the
+     * whole authored ledger, which is what a first sync or a sync code needs.
+     *
+     * [SnapshotMode.Backup] ignores both and returns the whole local ledger, including received rows.
+     */
+    internal suspend fun exportSnapshot(
+        mode: SnapshotMode = SnapshotMode.Backup,
+        sinceVersion: Long = 0
+    ): SyncSnapshot = database.transactionWithResult {
+        val localDeviceId = ensureDeviceId()
 
-            val budgets = budgetQueries.getSyncedBudgets { yearMonth, amount, version, originId ->
-                SyncedBudget(
-                    yearMonth = yearMonth,
-                    amount = amount,
-                    version = version,
-                    originId = originId
-                )
-            }.executeAsList()
+        val transactions = when (mode) {
+            SnapshotMode.Live -> transactionQueries.getSyncedTransactionsSince(
+                originId = localDeviceId,
+                sinceVersion = sinceVersion,
+                mapper = ::toSyncedTransactionRow
+            ).executeAsList()
 
-            SyncSnapshot(
-                deviceId = localDeviceId,
-                transactions = transactions,
-                budgets = budgets
-            )
+            SnapshotMode.Backup -> transactionQueries.getAllSyncedTransactions(
+                mapper = ::toSyncedTransactionRow
+            ).executeAsList()
         }
+
+        val budgets = when (mode) {
+            SnapshotMode.Live -> budgetQueries.getSyncedBudgetsSince(
+                sinceVersion = sinceVersion,
+                mapper = ::toSyncedBudgetRow
+            ).executeAsList()
+
+            SnapshotMode.Backup -> budgetQueries.getSyncedBudgets(
+                mapper = ::toSyncedBudgetRow
+            ).executeAsList()
+        }
+
+        SyncSnapshot(
+            deviceId = localDeviceId,
+            transactions = transactions,
+            budgets = budgets
+        )
+    }
 
     internal suspend fun importSnapshot(
         remote: SyncSnapshot,
@@ -309,6 +332,7 @@ internal class DB(driver: SqlDriver) {
         var budgetsInserted = 0
         var budgetsUpdated = 0
         var highestRemoteVersion = 0L
+        var highestPeerVersion = 0L
 
         remote.transactions.forEach { incoming ->
             // Rows from before origin tracking have no owner. In a snapshot they can only have been
@@ -383,6 +407,14 @@ internal class DB(driver: SqlDriver) {
             }
 
             if (stored.version > highestRemoteVersion) highestRemoteVersion = stored.version
+
+            // The cursor only describes rows the peer authored. The local copy can be ahead of the
+            // payload after an earlier sync, so take whichever is newer; otherwise a stale delta
+            // would make the peer think we still need that row.
+            if (peerOnly && stored.originId == remote.deviceId) {
+                val applied = maxOf(stored.version, local?.version ?: 0L)
+                if (applied > highestPeerVersion) highestPeerVersion = applied
+            }
         }
 
         // Budgets are shared settings rather than rows owned by one device, so both devices may
@@ -411,12 +443,30 @@ internal class DB(driver: SqlDriver) {
             }
 
             if (incoming.version > highestRemoteVersion) highestRemoteVersion = incoming.version
+
+            // Budgets are shared, but a version still belongs to the author that wrote it. A blank
+            // origin predates origin tracking and can only have come from the sending device.
+            val budgetOrigin = incoming.originId.ifBlank { remote.deviceId }
+            if (peerOnly && budgetOrigin == remote.deviceId) {
+                // As with transactions, the stored copy may already be ahead of the payload.
+                val localPeerVersion = local?.version
+                    ?.takeIf { local.originId == remote.deviceId }
+                    ?: 0L
+                val applied = maxOf(incoming.version, localPeerVersion)
+                if (applied > highestPeerVersion) highestPeerVersion = applied
+            }
         }
 
         // Keep our counter ahead of everything we have ever observed, otherwise the next local
         // edit could be assigned a version that loses to a record we just accepted.
         if (highestRemoteVersion > currentLamport()) {
             deviceQueries.setLamport(lamport = highestRemoteVersion)
+        }
+
+        // Advance only after every record in the payload has been applied: the merge runs in one
+        // transaction, so a failure leaves the cursor where it was and the same delta is sent again.
+        if (peerOnly && highestPeerVersion > 0) {
+            pairingQueries.advancePeerSyncedVersion(version = highestPeerVersion)
         }
 
         SyncImportResult.Merged(
@@ -474,6 +524,44 @@ internal class DB(driver: SqlDriver) {
         version = version,
         originId = originId,
         isDeleted = isDeleted != 0L
+    )
+
+    // Query mappers rather than inline lambdas: the live and backup exports share them, and both
+    // shapes are generated from the same table. The id is selected for the row shape but not part of
+    // the synced record.
+    private fun toSyncedTransactionRow(
+        id: Long,
+        amount: Double,
+        dateTime: String,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        syncId: String,
+        version: Long,
+        originId: String,
+        isDeleted: Long
+    ) = SyncedTransaction(
+        syncId = syncId,
+        amount = amount,
+        dateTime = dateTime,
+        type = type,
+        category = category,
+        description = description,
+        version = version,
+        originId = originId,
+        isDeleted = isDeleted != 0L
+    )
+
+    private fun toSyncedBudgetRow(
+        yearMonth: String,
+        amount: Double,
+        version: Long,
+        originId: String
+    ) = SyncedBudget(
+        yearMonth = yearMonth,
+        amount = amount,
+        version = version,
+        originId = originId
     )
 
     private fun Boolean.asFlag(): Long = if (this) 1L else 0L

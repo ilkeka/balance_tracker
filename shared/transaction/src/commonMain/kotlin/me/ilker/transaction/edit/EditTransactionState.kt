@@ -7,6 +7,8 @@ sealed interface EditTransactionState: State {
     data object InitialState : EditTransactionState
 
     data class TransactionLoadedState(
-        val transaction: TransactionDomainModel
+        val transaction: TransactionDomainModel,
+        /** True while a save or delete request is in flight; keeps the CTA from submitting twice. */
+        val isSubmitting: Boolean = false
     ): EditTransactionState
 }

@@ -26,12 +26,14 @@ import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -101,6 +103,7 @@ private const val CategorySectionIndex = 3
 @Composable
 internal fun AddTransactionInitialView(
     snackbarHostState: SnackbarHostState,
+    isSubmitting: Boolean,
     onAdd: (
         amount: Double,
         dateTime: String,
@@ -183,13 +186,21 @@ internal fun AddTransactionInitialView(
                         )
                     }
                 },
-                enabled = submitEnabledState,
+                enabled = submitEnabledState && !isSubmitting,
                 shape = RoundedCornerShape(16.dp),
                 content = {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null
-                    )
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null
+                        )
+                    }
 
                     Spacer(Modifier.width(8.dp))
 

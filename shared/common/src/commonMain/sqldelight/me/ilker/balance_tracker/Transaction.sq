@@ -58,6 +58,14 @@ WHERE syncId = ?;
 getAllSyncedTransactions:
 SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted FROM Transactions;
 
+-- Delta export: rows this device authored that changed after the peer's last applied version.
+-- A version of zero means "nothing applied yet", so the whole ledger goes out; that also keeps
+-- rows created before version tracking (version 0) from being skipped on the first sync.
+getSyncedTransactionsSince:
+SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted FROM Transactions
+WHERE originId = :originId
+  AND (:sinceVersion = 0 OR version > :sinceVersion);
+
 updateSyncedTransaction:
 UPDATE Transactions
 SET amount = :amount, dateTime = :dateTime, type = :type, category = :category, description = :description,

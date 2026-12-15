@@ -91,8 +91,10 @@ internal class BalanceTrackerSDKImpl(
 
     override suspend fun deviceId(): String = database.deviceId()
 
-    override suspend fun exportSyncSnapshot(): SyncSnapshot =
-        database.exportSnapshot(mode = SnapshotMode.Live)
+    override suspend fun exportSyncSnapshot(sinceVersion: Long): SyncSnapshot =
+        database.exportSnapshot(mode = SnapshotMode.Live, sinceVersion = sinceVersion)
+
+    override suspend fun appliedPeerVersion(): Long = database.appliedPeerVersion()
 
     override suspend fun importSyncSnapshot(snapshot: SyncSnapshot): SyncImportResult =
         database.importSnapshot(remote = snapshot, mode = SnapshotMode.Live)

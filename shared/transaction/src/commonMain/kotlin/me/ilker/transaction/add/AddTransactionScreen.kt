@@ -35,9 +35,10 @@ fun AddTransactionScreen(
         }
     }
 
-    when (state.value) {
-        AddTransactionState.InitialState -> AddTransactionInitialView(
+    when (val currentState = state.value) {
+        is AddTransactionState.InitialState -> AddTransactionInitialView(
             snackbarHostState = snackbarHostState,
+            isSubmitting = currentState.isSubmitting,
             onAdd = { amount, dateTime, type, category, description -> onAdd(amount, dateTime, type, category, description) },
             onBack = onBack
         )

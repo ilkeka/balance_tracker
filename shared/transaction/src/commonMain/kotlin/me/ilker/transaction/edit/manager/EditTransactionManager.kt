@@ -58,15 +58,25 @@ class EditTransactionManager(
     override val sideEffect: Channel<EditTransactionSideEffect> = Channel(capacity = 1)
 
     private fun deleteTransaction() {
+        val currentState = managerState.value as? EditTransactionState.TransactionLoadedState ?: return
+        if (currentState.isSubmitting) return
+
+        managerState.value = currentState.copy(isSubmitting = true)
+
         scope.launch {
-            sdk.deleteTransaction(id = id)
-            sideEffect.trySend(
-                EditTransactionSideEffect.TransactionDeleted(
-                    text = getString(Res.string.delete_transaction_success_feedback)
+            runCatching {
+                sdk.deleteTransaction(id = id)
+            }.onSuccess {
+                sideEffect.trySend(
+                    EditTransactionSideEffect.TransactionDeleted(
+                        text = getString(Res.string.delete_transaction_success_feedback)
+                    )
                 )
-            )
-            delay(1.seconds)
-            sideEffect.trySend(EditTransactionSideEffect.Back)
+                delay(1.seconds)
+                sideEffect.trySend(EditTransactionSideEffect.Back)
+            }.onFailure {
+                clearSubmitting()
+            }
         }
     }
 
@@ -77,8 +87,13 @@ class EditTransactionManager(
         category: TransactionCategory,
         description: String?
     ) {
+        val currentState = managerState.value as? EditTransactionState.TransactionLoadedState ?: return
+        if (currentState.isSubmitting) return
+
+        managerState.value = currentState.copy(isSubmitting = true)
+
         scope.launch {
-            val result = runCatching {
+            runCatching {
                 sdk.editTransaction(
                     id = id,
                     amount = amount,
@@ -87,12 +102,22 @@ class EditTransactionManager(
                     category = category,
                     description = description
                 )
-            }
-
-            result.getOrNull()?.let {
+            }.onSuccess {
                 sideEffect.trySend(EditTransactionSideEffect.Feedback(getString(Res.string.edit_transaction_success_feedback)))
                 delay(500.milliseconds)
                 sideEffect.trySend(EditTransactionSideEffect.Back)
+            }.onFailure {
+                clearSubmitting()
+            }
+        }
+    }
+
+    private fun clearSubmitting() {
+        managerState.update { state ->
+            if (state is EditTransactionState.TransactionLoadedState) {
+                state.copy(isSubmitting = false)
+            } else {
+                state
             }
         }
     }

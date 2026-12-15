@@ -77,7 +77,6 @@
     <string name="expense_total">Uscite</string>
     <string name="income">Entrata</string>
     <string name="income_total">Entrate</string>
-    <string name="latest_transactions">Ultime transazioni</string>
     <string name="new_transaction">Nuova transazione</string>
     <string name="next_month">Mese successivo</string>
     <string name="next_year">Anno successivo</string>
@@ -107,15 +106,11 @@
     <string name="settings_sync_description">Associa un altro dispositivo e sincronizza le transazioni.</string>
     <string name="settings_title">Impostazioni</string>
     <string name="start_create_transaction">Inizia a creare transazioni per tracciarle e analizzarle.</string>
-    <string name="sync_accept">Accetta</string>
-    <string name="sync_auto_on">Sincronizza automaticamente quando entrambe le app sono aperte</string>
-    <string name="sync_bluetooth_disabled">Attiva il Bluetooth per sincronizzare</string>
     <string name="sync_bluetooth_unavailable">Il Bluetooth non è disponibile su questo dispositivo</string>
     <string name="sync_cancel">Annulla</string>
     <string name="sync_close">Chiudi</string>
     <string name="sync_code">Codice %1$s</string>
     <string name="sync_connecting">Connessione in corso</string>
-    <string name="sync_decline">Rifiuta</string>
     <string name="sync_declined">L'altro dispositivo ha rifiutato</string>
     <string name="sync_device_type_desktop">Computer</string>
     <string name="sync_device_type_mobile">Telefono</string>
@@ -133,9 +128,6 @@
     <string name="sync_failed">Sincronizzazione non riuscita</string>
     <string name="sync_import_code_placeholder">Incolla il codice di sincronizzazione</string>
     <string name="sync_import_document">Incolla codice di sincronizzazione</string>
-    <string name="sync_incoming_description">%1$s vuole sincronizzarsi con questo dispositivo</string>
-    <string name="sync_incoming_exchange">Anche le tue transazioni verranno condivise.</string>
-    <string name="sync_incoming_title">Richiesta di sincronizzazione</string>
     <string name="sync_incoming_verify">Verifica che questo codice corrisponda su entrambi i dispositivi</string>
     <string name="sync_incompatible">Quel dispositivo usa una versione diversa dell'app</string>
     <string name="sync_keep_nearby">Tieni entrambi i dispositivi vicini.</string>
@@ -187,10 +179,6 @@
     <plurals name="search_results">
         <item quantity="one">%1$d risultato</item>
         <item quantity="other">%1$d risultati</item>
-    </plurals>
-    <plurals name="sync_incoming_shared">
-        <item quantity="one">Ha %1$d transazione da condividere</item>
-        <item quantity="other">Ha %1$d transazioni da condividere</item>
     </plurals>
     <plurals name="sync_success_added">
         <item quantity="one">Sincronizzata %1$d modifica</item>

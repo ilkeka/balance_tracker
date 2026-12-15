@@ -36,7 +36,6 @@ import me.ilker.balance_tracker.resources.sync_permission_title
 import me.ilker.sync.platform.RequestBluetoothEnabled
 import me.ilker.sync.platform.RequestNearbyDevicePermissions
 import me.ilker.sync.platform.hasNearbyDevicePermissions
-import me.ilker.sync.views.IncomingRequestDialog
 import me.ilker.sync.views.PairingCodeDialog
 import me.ilker.sync.views.PairingDialog
 import me.ilker.sync.views.SyncLoadedView
@@ -50,6 +49,9 @@ import org.jetbrains.compose.resources.stringResource
  * acknowledged before the platform prompt is launched.
  */
 private enum class NearbyPermissionStep { Explain, Denied, Ask }
+
+/** What the user asked for once Bluetooth is known to be on. */
+private enum class BluetoothAction { Discover, Sync }
 
 /**
  * Rendering only: the screen translates [SyncState] into composables and hands user actions back as
@@ -66,8 +68,6 @@ fun SyncScreen(
     onPairDevice: (String) -> Unit,
     onAcceptPairing: () -> Unit,
     onRejectPairing: () -> Unit,
-    onAcceptIncoming: () -> Unit,
-    onRejectIncoming: () -> Unit,
     onPair: () -> Unit,
     onPairWith: (String) -> Unit,
     onExport: () -> Unit,
@@ -83,12 +83,17 @@ fun SyncScreen(
     var permissionStep by remember { mutableStateOf<NearbyPermissionStep?>(null) }
 
     // The radio check runs after the permissions, because Android 12+ will not let the app read the
-    // adapter state or ask to enable it without them. Composed only while a search is waiting on it.
+    // adapter state or ask to enable it without them. Composed while either action is waiting on it.
     var bluetoothStep by remember { mutableStateOf(false) }
 
+    // Which action the permission and radio checks are serving. Set on every sync or scan tap, so
+    // the same prompts can hand control back to the right place.
+    var pendingAction by remember { mutableStateOf<BluetoothAction?>(null) }
+
     // Already-held permissions never show the sheet: the explanation is only there to make the system
-    // prompt make sense, and a user who granted it once should not have to dismiss it on every scan.
-    val requestDiscovery: () -> Unit = {
+    // prompt make sense, and a user who granted it once should not have to dismiss it on every action.
+    val requestBluetooth: (BluetoothAction) -> Unit = { action ->
+        pendingAction = action
         if (hasNearbyDevicePermissions()) {
             bluetoothStep = true
         } else {
@@ -99,8 +104,8 @@ fun SyncScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         SyncLoadedView(
             state = currentState,
-            onSync = onSync,
-            onDiscover = requestDiscovery,
+            onSync = { requestBluetooth(BluetoothAction.Sync) },
+            onDiscover = { requestBluetooth(BluetoothAction.Discover) },
             onStopDiscovering = onStopDiscovering,
             onSelectDevice = onSelectDevice,
             onPairDevice = onPairDevice,
@@ -115,14 +120,25 @@ fun SyncScreen(
         if (bluetoothStep) {
             RequestBluetoothEnabled { enabled ->
                 bluetoothStep = false
-                if (enabled) onDiscover()
+                val action = pendingAction
+                pendingAction = null
+                if (enabled) {
+                    when (action) {
+                        BluetoothAction.Discover -> onDiscover()
+                        BluetoothAction.Sync -> onSync()
+                        null -> Unit
+                    }
+                }
             }
         }
 
         when (permissionStep) {
             NearbyPermissionStep.Explain,
             NearbyPermissionStep.Denied -> ModalBottomSheet(
-                onDismissRequest = { permissionStep = null },
+                onDismissRequest = {
+                    permissionStep = null
+                    pendingAction = null
+                },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -160,7 +176,10 @@ fun SyncScreen(
                     if (permissionStep == NearbyPermissionStep.Denied) {
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { permissionStep = null }
+                            onClick = {
+                                permissionStep = null
+                                pendingAction = null
+                            }
                         ) {
                             Text(stringResource(Res.string.sync_permission_close))
                         }
@@ -176,7 +195,10 @@ fun SyncScreen(
                         }
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { permissionStep = null }
+                            onClick = {
+                                permissionStep = null
+                                pendingAction = null
+                            }
                         ) {
                             Text(stringResource(Res.string.sync_cancel))
                         }
@@ -188,7 +210,11 @@ fun SyncScreen(
             // system dialog on top of the text the user is meant to read.
             NearbyPermissionStep.Ask -> RequestNearbyDevicePermissions { granted ->
                 permissionStep = if (granted) null else NearbyPermissionStep.Denied
-                if (granted) bluetoothStep = true
+                if (granted) {
+                    bluetoothStep = true
+                } else {
+                    pendingAction = null
+                }
             }
 
             null -> Unit
@@ -206,14 +232,6 @@ fun SyncScreen(
             PairingCodeDialog(
                 code = code,
                 onDismiss = onDismissPairingCode
-            )
-        }
-
-        currentState.incomingRequest?.let { request ->
-            IncomingRequestDialog(
-                request = request,
-                onAccept = onAcceptIncoming,
-                onReject = onRejectIncoming
             )
         }
     }

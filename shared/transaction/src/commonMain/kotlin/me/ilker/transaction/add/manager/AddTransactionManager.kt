@@ -33,7 +33,7 @@ class AddTransactionManager(
         }
     }
 
-    private val managerState = MutableStateFlow(AddTransactionState.InitialState)
+    private val managerState = MutableStateFlow(AddTransactionState.InitialState())
     override val state: StateFlow<AddTransactionState> = managerState.asStateFlow()
 
     override val sideEffect: Channel<AddTransactionSideEffect> = Channel(capacity = 1)
@@ -45,8 +45,13 @@ class AddTransactionManager(
         category: TransactionCategory,
         description: String?
     ) {
+        val currentState = managerState.value
+        if (currentState.isSubmitting) return
+
+        managerState.value = currentState.copy(isSubmitting = true)
+
         scope.launch {
-            val result = runCatching {
+            runCatching {
                 sdk.addTransaction(
                     amount = amount,
                     dateTime = dateTime,
@@ -54,12 +59,12 @@ class AddTransactionManager(
                     category = category,
                     description = description
                 )
-            }
-
-            result.getOrNull()?.let {
+            }.onSuccess {
                 sideEffect.trySend(AddTransactionSideEffect.Feedback(getString(Res.string.add_transaction_success_feedback)))
                 delay(500.milliseconds)
                 sideEffect.trySend(AddTransactionSideEffect.Back)
+            }.onFailure {
+                managerState.value = managerState.value.copy(isSubmitting = false)
             }
         }
     }

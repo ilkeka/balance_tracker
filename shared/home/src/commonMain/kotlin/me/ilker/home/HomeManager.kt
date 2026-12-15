@@ -72,7 +72,6 @@ class HomeManager(
                                 transaction.getLocalDate()
                             }.thenByDescending { transaction -> transaction.id }
                         )
-                        .take(3)
                         .groupBy { transaction -> transaction.getLocalDate() }
 
                     HomeState.Loaded.BalanceUiModel(

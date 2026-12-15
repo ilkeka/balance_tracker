@@ -26,8 +26,15 @@ internal class MessageAssembler(
      * counting distinct chunks. Counting alone would assemble a message that is missing one chunk
      * while an out-of-range or duplicate sequence made the count match, which surfaced as corrupt
      * snapshots that could never authenticate.
+     *
+     * [onProgress] receives the number of distinct chunks held so far and the total the message was
+     * framed into. It is called after every accepted chunk, including the last one, so a caller can
+     * turn the chunk count into a percentage without peeking inside the assembler.
      */
-    fun accept(chunk: ByteArray): ByteArray? {
+    fun accept(
+        chunk: ByteArray,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null
+    ): ByteArray? {
         if (chunk.size < HeaderSize) throw SyncProtocolException.MalformedChunk
 
         val sequence = ((chunk[0].toInt() and 0xFF) shl 8) or (chunk[1].toInt() and 0xFF)
@@ -62,6 +69,7 @@ internal class MessageAssembler(
         // making the count exceed the total.
         pending[sequence] = payload
         receivedBytes += added
+        onProgress?.invoke(pending.size, expectedTotal)
 
         if (pending.size < expectedTotal) return null
 

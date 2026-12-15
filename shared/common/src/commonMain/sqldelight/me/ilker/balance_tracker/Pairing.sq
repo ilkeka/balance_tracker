@@ -4,7 +4,11 @@ CREATE TABLE Pairing (
     peerDeviceId TEXT,
     peerAlias TEXT NOT NULL DEFAULT '',
     peerFingerprint TEXT NOT NULL DEFAULT '',
-    lastSyncedAt INTEGER
+    lastSyncedAt INTEGER,
+    -- Highest version among records authored by the peer that this device has already applied.
+    -- Advancing it after a merge is what lets the next sync send only newer changes, including
+    -- edits and tombstones. Cleared together with the pairing row.
+    peerSyncedVersion INTEGER NOT NULL DEFAULT 0
 );
 
 getPairing:
@@ -24,6 +28,12 @@ WHERE id = 1;
 
 markSynced:
 UPDATE Pairing SET lastSyncedAt = :lastSyncedAt WHERE id = 1;
+
+advancePeerSyncedVersion:
+UPDATE Pairing SET peerSyncedVersion = MAX(peerSyncedVersion, :version) WHERE id = 1;
+
+resetPeerSyncedVersion:
+UPDATE Pairing SET peerSyncedVersion = :version WHERE id = 1;
 
 clearPairing:
 DELETE FROM Pairing;

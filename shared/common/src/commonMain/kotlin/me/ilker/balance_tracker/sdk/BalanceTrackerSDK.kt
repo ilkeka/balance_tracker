@@ -63,14 +63,26 @@ interface BalanceTrackerSDK {
     suspend fun importTransactions(transactions: List<NewTransaction>): ImportTransactionsResult
 
     /**
-     * The live-sync state of this device: only transactions this device created, including local
-     * tombstones. Rows received from the peer are deliberately not echoed back.
+     * The live-sync payload for this device: only transactions this device created, including local
+     * tombstones, changed after [sinceVersion]. Pass zero for the whole authored ledger.
+     *
+     * [sinceVersion] is the highest version of this device's records the peer has already applied.
+     * Modifications and soft deletes are included because both bump the version.
      */
-    suspend fun exportSyncSnapshot(): SyncSnapshot
+    suspend fun exportSyncSnapshot(sinceVersion: Long = 0): SyncSnapshot
 
     /**
-     * Merges the peer's snapshot. Only rows authored by the peer are accepted; an echo of one of
-     * our rows, or a row owned by a third device, is ignored.
+     * The highest version of the peer's own records this device has already applied.
+     *
+     * Advertised to the peer so it can send a delta instead of the whole ledger. Zero when nothing
+     * has been applied yet, which makes the next sync a full one.
+     */
+    suspend fun appliedPeerVersion(): Long
+
+    /**
+     * Merges the peer's snapshot and advances [appliedPeerVersion] to the highest record it contains.
+     * Only rows authored by the peer are accepted; an echo of one of our rows, or a row owned by a
+     * third device, is ignored.
      */
     @Throws(Exception::class)
     suspend fun importSyncSnapshot(snapshot: SyncSnapshot): SyncImportResult

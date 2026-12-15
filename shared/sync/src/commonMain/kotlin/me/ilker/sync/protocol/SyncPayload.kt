@@ -49,9 +49,11 @@ internal sealed class SyncProtocolException(message: String) : Exception(message
  * simply write their sealed snapshot and read the peer's, so there is no message ordering to get
  * wrong and the same bytes work over Bluetooth or as a file.
  *
- * Replaying an older sealed payload is harmless rather than a vulnerability: every record carries a
- * version and the merge only accepts records that supersede the local copy, so a stale payload
- * contributes nothing. That property is why no shared cursor is needed.
+ * A payload usually carries only the records the receiving device has not applied yet. The cursor
+ * that decides this lives with the pairing, not in the payload, and is exchanged in the session
+ * hello. Replaying an older payload is harmless rather than a vulnerability: every record carries a
+ * version and the merge only accepts records that supersede the local copy, so a stale delta
+ * contributes nothing. If a cursor is ever lost the next payload is simply a full one.
  */
 @Serializable
 internal data class SealedSyncPayload(
