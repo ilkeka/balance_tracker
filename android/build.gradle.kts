@@ -56,8 +56,8 @@ android {
         applicationId = "me.ilker.balance_tracker"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 27
-        versionName = "1.0.25"
+        versionCode = 28
+        versionName = "1.0.26"
         ndk {
             debugSymbolLevel = "FULL"
         }
