@@ -78,14 +78,11 @@ import kotlinx.datetime.format.char
 import kotlinx.datetime.toLocalDateTime
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.back
-import me.ilker.balance_tracker.resources.sync_accept
-import me.ilker.balance_tracker.resources.sync_auto_on
 import me.ilker.balance_tracker.resources.sync_bluetooth_unavailable
 import me.ilker.balance_tracker.resources.sync_cancel
 import me.ilker.balance_tracker.resources.sync_close
 import me.ilker.balance_tracker.resources.sync_code
 import me.ilker.balance_tracker.resources.sync_connecting
-import me.ilker.balance_tracker.resources.sync_decline
 import me.ilker.balance_tracker.resources.sync_declined
 import me.ilker.balance_tracker.resources.sync_device_type_desktop
 import me.ilker.balance_tracker.resources.sync_device_type_mobile
@@ -100,10 +97,6 @@ import me.ilker.balance_tracker.resources.sync_export_document
 import me.ilker.balance_tracker.resources.sync_failed
 import me.ilker.balance_tracker.resources.sync_import_code_placeholder
 import me.ilker.balance_tracker.resources.sync_import_document
-import me.ilker.balance_tracker.resources.sync_incoming_description
-import me.ilker.balance_tracker.resources.sync_incoming_exchange
-import me.ilker.balance_tracker.resources.sync_incoming_shared
-import me.ilker.balance_tracker.resources.sync_incoming_title
 import me.ilker.balance_tracker.resources.sync_incoming_verify
 import me.ilker.balance_tracker.resources.sync_incompatible
 import me.ilker.balance_tracker.resources.sync_keep_nearby
@@ -136,7 +129,6 @@ import me.ilker.balance_tracker.resources.sync_unpair
 import me.ilker.balance_tracker.resources.sync_unpaired
 import me.ilker.balance_tracker.resources.sync_unreadable_code
 import me.ilker.balance_tracker.resources.sync_with_device
-import me.ilker.sync.IncomingRequest
 import me.ilker.sync.NearbyDevice
 import me.ilker.sync.PairingPrompt
 import me.ilker.sync.SyncFailure
@@ -243,6 +235,7 @@ internal fun SyncLoadedView(
                 state.isSyncing -> item(key = "busy") {
                     SyncProgressCard(
                         phase = state.phase,
+                        progress = state.transferProgress,
                         showNearbyHint = state.liveSyncSupported
                     )
                 }
@@ -470,16 +463,6 @@ private fun StatusCard(
                                 } ?: stringResource(Res.string.sync_never_synced),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = contentColor.copy(alpha = 0.8f)
-                            )
-                        }
-
-                        // Only meaningful while both screens are open: outside the sync screen the
-                        // app is not scanning, and saying otherwise would set the wrong expectation.
-                        if (state.isAutoSyncActive) {
-                            Text(
-                                text = stringResource(Res.string.sync_auto_on),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = contentColor.copy(alpha = 0.7f)
                             )
                         }
                     }
@@ -982,8 +965,15 @@ private fun UnpairButton(onUnpair: () -> Unit) {
 @Composable
 private fun SyncProgressCard(
     phase: SyncPhase?,
-    showNearbyHint: Boolean
+    showNearbyHint: Boolean,
+    progress: Int? = null
 ) {
+    // Only a real payload exchange has a meaningful percentage. Connecting, waiting for the other
+    // user and merging keep the indeterminate bar, which is also what older peers show.
+    val transferPercent = progress
+        ?.takeIf { phase == SyncPhase.Transferring }
+        ?.coerceIn(0, 100)
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
@@ -1013,18 +1003,39 @@ private fun SyncProgressCard(
                         SyncPhase.Merging -> stringResource(Res.string.sync_merging)
                         null -> stringResource(Res.string.sync_connecting)
                     },
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+
+                if (transferPercent != null) {
+                    Text(
+                        text = "$transferPercent%",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary
-            )
+            if (transferPercent != null) {
+                LinearProgressIndicator(
+                    progress = { transferPercent / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             if (showNearbyHint) {
                 Text(
@@ -1141,71 +1152,11 @@ internal fun PairingDialog(
 }
 
 /**
- * The approval prompt shown before a sync starts.
+ * The shared six-character code block used by the pairing dialog.
  *
- * Same code block as pairing: the fingerprint is what tells the user this is the device they paired
- * with and not someone else running the app in the same room.
+ * Large monospace glyphs and wide letter spacing make two phones easy to hold side by side while
+ * the users compare the code.
  */
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun IncomingRequestDialog(
-    request: IncomingRequest,
-    onAccept: () -> Unit,
-    onReject: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onReject,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Sync,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = { Text(stringResource(Res.string.sync_incoming_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(Res.string.sync_incoming_description, request.device.alias))
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = pluralStringResource(
-                            Res.plurals.sync_incoming_shared,
-                            request.transactionCount,
-                            request.transactionCount
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(Res.string.sync_incoming_exchange),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                VerificationCode(code = request.verifyCode)
-
-                Text(
-                    text = stringResource(Res.string.sync_incoming_verify),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = onAccept) {
-                Text(stringResource(Res.string.sync_accept))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onReject) {
-                Text(stringResource(Res.string.sync_decline))
-            }
-        }
-    )
-}
-
 @Composable
 private fun VerificationCode(code: String) {
     Surface(

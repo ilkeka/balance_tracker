@@ -2,7 +2,6 @@ package me.ilker.sync
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -27,7 +26,6 @@ import me.ilker.sync.protocol.DescriptorCodec
 import me.ilker.sync.protocol.DeviceDescriptor
 import me.ilker.sync.protocol.DeviceType
 import me.ilker.sync.protocol.FramedLink
-import me.ilker.sync.protocol.IncomingSyncRequest
 import me.ilker.sync.protocol.PairingMessage
 import me.ilker.sync.protocol.PairingMessageCodec
 import me.ilker.sync.protocol.PairingPayload
@@ -64,62 +62,18 @@ class SyncManager(
      *
      * The manager outlives the navigation entry so a transfer can continue while the user visits
      * another screen. Visibility is tracked separately from that lifetime: an idle link still stops
-     * on the way out, while an active session is allowed to finish.
+     * on the way out, while an active session is allowed to finish. Sync is manual, so this flag is
+     * also what decides whether an incoming pairing or sync request can be put on screen at all.
      */
     private val screenVisible = MutableStateFlow(false)
-
-    /**
-     * Whether the home screen is the visible surface.
-     *
-     * Automatic sync is not limited to the sync screen: keeping the home screen open is enough for
-     * two paired devices to catch up. The two flags are kept separate because leaving one surface
-     * for the other should not tear the link down in between.
-     */
-    private val homeVisible = MutableStateFlow(false)
-
-    /**
-     * Whether the Android foreground service is keeping sync alive in the background.
-     *
-     * Unlike the two visibility flags this does not mean a user is looking at the app. It is what
-     * lets the auto-sync loop keep the radio and its link while the app is not in front, and it is
-     * only set by the platform service that owns the persistent notification.
-     */
-    private val backgroundActive = MutableStateFlow(false)
-
-    /** True while a surface the user can see is showing sync content. */
-    private fun interactiveSurfaceVisible(): Boolean = screenVisible.value || homeVisible.value
-
-    /**
-     * True while automatic sync has an owner: either a visible screen or the background service.
-     *
-     * Every teardown path uses this rather than screen visibility alone, so backgrounding the app no
-     * longer stops the link the service is counting on.
-     */
-    private fun autoSyncSurfaceVisible(): Boolean =
-        interactiveSurfaceVisible() || backgroundActive.value
 
     /** The running scan, so it can be stopped when the user leaves the screen. */
     private var scanJob: Job? = null
 
-    /**
-     * The automatic paired-sync loop.
-     *
-     * Only the side chosen by [shouldInitiateAutoSync] scans and connects; the other keeps
-     * advertising and accepts the session. The loop is surface-scoped: leaving both home and the
-     * sync screen stops it unless a transfer is already running, in which case that transfer is
-     * allowed to finish.
-     */
-    private var autoSyncJob: Job? = null
+    /** Clears a successful result banner after a short confirmation window. */
+    private var outcomeDismissJob: Job? = null
 
-    /**
-     * Set while a peer waits on screen, so the session can be released when the user answers.
-     *
-     * A deferred rather than a boolean: the answer is read exactly once, by the coroutine blocked on
-     * it, and a flag would let a second tap answer a session that has already moved on.
-     */
-    private var pendingApproval: CompletableDeferred<Boolean>? = null
-
-    /** The same mechanism for the numeric comparison shown while pairing over Bluetooth. */
+    /** The deferred behind the numeric comparison shown while pairing over Bluetooth. */
     private var pendingPairingApproval: CompletableDeferred<Boolean>? = null
 
     private var link: SyncLink? = null
@@ -135,14 +89,11 @@ class SyncManager(
     /**
      * Serialises link creation.
      *
-     * Home and the background service can both try to open the link as the app starts or resumes.
-     * Without this, both could see no link and register a GATT server and advertiser, leaving two
-     * radios advertising under different addresses and letting the peer connect twice.
+     * The screen and a session it starts can both try to open the link. Without this, both could see
+     * no link and register a GATT server and advertiser, leaving two radios advertising under
+     * different addresses and letting the peer connect twice.
      */
     private val linkMutex = Mutex()
-
-    /** Serialises the check-then-start sequence of the automatic loop for the same reason. */
-    private val autoSyncStartMutex = Mutex()
 
     override val state: StateFlow<SyncState> = currentState.asStateFlow()
     override val sideEffect = Channel<SyncSideEffect>(capacity = Channel.BUFFERED)
@@ -150,12 +101,7 @@ class SyncManager(
     override fun sendIntent(intent: SyncIntent) {
         when (intent) {
             SyncIntent.Load -> load()
-            SyncIntent.Refresh -> refresh()
-            SyncIntent.BackgroundStarted -> backgroundStarted()
-            SyncIntent.BackgroundStopped -> backgroundStopped()
             SyncIntent.ScreenLeft -> screenLeft()
-            SyncIntent.HomeResumed -> homeResumed()
-            SyncIntent.HomePaused -> homePaused()
             SyncIntent.Pair -> pair()
             is SyncIntent.PairWith -> pairWith(intent.code)
             is SyncIntent.PairDevice -> pairDevice(intent.deviceId)
@@ -165,8 +111,6 @@ class SyncManager(
             SyncIntent.StopDiscovering -> stopDiscovering()
             is SyncIntent.SelectDevice -> selectDevice(intent.deviceId)
             SyncIntent.SyncNow -> syncNow()
-            SyncIntent.AcceptIncoming -> answer(true)
-            SyncIntent.RejectIncoming -> answer(false)
             SyncIntent.Export -> export()
             is SyncIntent.Import -> import(intent.code)
             SyncIntent.Unpair -> unpair()
@@ -208,158 +152,29 @@ class SyncManager(
             // worse first impression than waiting for the "look for nearby devices" tap.
             if (isLiveSyncSupported() && hasNearbyDevicePermissions()) {
                 if (ensureLink() && paired) {
-                    // Marked before the revocation scan so an incoming session that arrives while
-                    // that short scan runs is accepted without showing a prompt.
-                    currentState.update { it.copy(isAutoSyncActive = true) }
                     reconcileLinkedPeerOnce()
-                    if (currentState.value.paired) startAutoSyncIfPossible()
                 }
             }
         }
     }
 
     /**
-     * Re-reads the pairing without claiming a visible surface.
-     *
-     * The background service starts at process launch for an install that is already paired, before
-     * any screen exists. It needs the linked peer and the last-sync time as much as the UI does.
-     */
-    private fun refresh() {
-        scope.launch {
-            currentState.update {
-                it.copy(
-                    isLoading = false,
-                    deviceId = it.deviceId.ifBlank { sdk.deviceId() },
-                    alias = it.alias.ifBlank { sdk.deviceAlias().ifBlank { deviceDisplayName() } },
-                    paired = sdk.getPairingSecret() != null,
-                    linkedDevice = sdk.getLinkedDevice(),
-                    lastSyncedAt = sdk.lastSyncedAt(),
-                    liveSyncSupported = isLiveSyncSupported()
-                )
-            }
-        }
-    }
-
-    /**
-     * Starts the background half of automatic sync.
-     *
-     * The foreground service calls this as soon as it is created, including after Android restarts
-     * the process. The link is opened here rather than by a screen, and the caller keeps it alive by
-     * leaving [backgroundActive] set until the service is destroyed.
-     */
-    private fun backgroundStarted() {
-        backgroundActive.value = true
-        scope.launch {
-            currentState.update {
-                it.copy(
-                    isLoading = false,
-                    deviceId = it.deviceId.ifBlank { sdk.deviceId() },
-                    alias = it.alias.ifBlank { sdk.deviceAlias().ifBlank { deviceDisplayName() } },
-                    paired = sdk.getPairingSecret() != null,
-                    linkedDevice = sdk.getLinkedDevice(),
-                    lastSyncedAt = sdk.lastSyncedAt(),
-                    liveSyncSupported = isLiveSyncSupported()
-                )
-            }
-
-            if (!currentState.value.paired ||
-                !currentState.value.liveSyncSupported ||
-                !hasNearbyDevicePermissions() ||
-                !backgroundActive.value
-            ) {
-                return@launch
-            }
-
-            if (ensureAutoSyncLink() == null || !backgroundActive.value) return@launch
-            currentState.update { it.copy(isAutoSyncActive = true) }
-            startAutoSyncIfPossible()
-        }
-    }
-
-    /** Releases what the service owned, unless a visible surface or a transfer still needs it. */
-    private fun backgroundStopped() {
-        backgroundActive.value = false
-        stopAutoSyncIfHidden()
-        stopLinkIfScreenLeft()
-    }
-
-    /**
-     * Starts automatic sync when the home screen is resumed.
-     *
-     * The sync screen loads the pairing state itself; home only refreshes what it needs, and does
-     * nothing at all while nothing is paired. Permissions are never requested here: without them
-     * the app stays quiet rather than interrupting the user with a prompt they did not ask for.
-     */
-    private fun homeResumed() {
-        homeVisible.value = true
-        if (screenVisible.value) return
-
-        scope.launch {
-            val paired = sdk.getPairingSecret() != null
-            currentState.update {
-                it.copy(
-                    isLoading = false,
-                    deviceId = it.deviceId.ifBlank { sdk.deviceId() },
-                    alias = it.alias.ifBlank { sdk.deviceAlias().ifBlank { deviceDisplayName() } },
-                    paired = paired,
-                    linkedDevice = sdk.getLinkedDevice(),
-                    lastSyncedAt = sdk.lastSyncedAt(),
-                    liveSyncSupported = isLiveSyncSupported()
-                )
-            }
-
-            if (!paired ||
-                !currentState.value.liveSyncSupported ||
-                !hasNearbyDevicePermissions() ||
-                !homeVisible.value
-            ) {
-                return@launch
-            }
-
-            if (ensureAutoSyncLink() == null || !homeVisible.value) return@launch
-            currentState.update { it.copy(isAutoSyncActive = true) }
-            startAutoSyncIfPossible()
-        }
-    }
-
-    /** Stops automatic sync when home leaves the foreground, unless the sync screen still needs it. */
-    private fun homePaused() {
-        homeVisible.value = false
-        stopAutoSyncIfHidden()
-        stopLinkIfScreenLeft()
-    }
-
-    /**
      * Handles the navigation entry going away.
      *
      * A running transfer keeps the radio: that is what lets the user visit another screen without
-     * interrupting it. Everything else is torn down here, and prompts are declined because nobody is
-     * left to answer them. Session paths keep the link until their own completion notices that the
-     * screen is gone.
+     * interrupting it. Everything else is torn down here, and a pairing comparison still waiting for
+     * an answer is declined because nobody is left to compare the code. Session paths keep the link
+     * until their own completion notices that the screen is gone.
      */
     private fun screenLeft() {
         screenVisible.value = false
-        stopAutoSyncIfHidden()
 
-        // Also covers a session that has connected but has not raised its prompt yet: without a
-        // screen nobody can answer it, and leaving the deferred waiting would hold the peer open.
-        val waitingForUser =
-            currentState.value.pairingPrompt != null ||
-                currentState.value.incomingRequest != null ||
-                pendingPairingApproval != null ||
-                pendingApproval != null
-        if (waitingForUser) {
+        // A pairing comparison that has connected but not yet been answered cannot outlive the
+        // screen: nobody is left to compare the code, so the handshake is declined.
+        if (currentState.value.pairingPrompt != null || pendingPairingApproval != null) {
             pendingPairingApproval?.complete(false)
-            pendingApproval?.complete(false)
             pendingPairingApproval = null
-            pendingApproval = null
-            currentState.update {
-                it.copy(
-                    pairingPrompt = null,
-                    incomingRequest = null,
-                    isIncomingRequestAnswered = true
-                )
-            }
+            currentState.update { it.copy(pairingPrompt = null) }
         }
 
         stopScanning()
@@ -368,11 +183,10 @@ class SyncManager(
         // a device that may no longer be reachable when they return.
         currentState.update { it.copy(nearbyDevices = emptyList(), selectedDeviceId = null) }
 
-        // A session that is still running keeps the link it is using, and home keeps automatic sync
-        // running when the user goes back to it. Everything else can release the radio.
+        // A session that is still running keeps the link it is using. Everything else can release
+        // the radio: sync is manual, so nothing else owns it once the screen is gone.
         if (!currentState.value.isSyncing &&
-            !currentState.value.isPairing &&
-            !autoSyncSurfaceVisible()
+            !currentState.value.isPairing
         ) {
             stopLink()
         }
@@ -555,13 +369,13 @@ class SyncManager(
     }
 
     /**
-     * Turns the radio off after a session ends if no surface that owns automatic sync is visible.
+     * Turns the radio off after a session ends if the screen that owns it is gone.
      *
      * A session that is still running is left alone: this can be reached from pairing cleanup while
      * the first sync has already been queued.
      */
     private fun stopLinkIfScreenLeft() {
-        if (autoSyncSurfaceVisible() || currentState.value.isSyncing) return
+        if (screenVisible.value || currentState.value.isSyncing) return
         stopLink()
     }
 
@@ -718,10 +532,9 @@ class SyncManager(
      * sync hello have different shapes, so no extra envelope or second characteristic is needed.
      */
     private suspend fun serveIncoming(transport: SyncTransport) {
-        // A connection can arrive just as the user leaves. Without home or the sync screen there is
-        // no one to approve a pairing code or an incoming request, so close it rather than raise a
-        // prompt the user cannot see.
-        if (!autoSyncSurfaceVisible()) {
+        // A connection can arrive just as the user leaves. Without the sync screen nobody can compare
+        // a pairing code, so close it rather than raise a prompt the user cannot see.
+        if (!screenVisible.value) {
             runCatching { transport.close() }
             return
         }
@@ -776,11 +589,10 @@ class SyncManager(
 
     /** Runs the receiving half of a pairing handshake. */
     private suspend fun servePairing(transport: SyncTransport, peerHello: PairingMessage.Hello) {
-        // Pairing needs two people looking at two screens. The background service keeps the link
-        // alive, but it must not raise a comparison the user cannot see, so an unpaired stranger is
-        // rejected here just as it would be when no surface was open at all.
+        // Pairing needs two people looking at two screens, so an unpaired stranger is rejected when
+        // the user is not on the sync screen and could not answer the comparison.
         val busy = currentState.value.isPairing || currentState.value.pairingPrompt != null
-        if (!interactiveSurfaceVisible() || sdk.getPairingSecret() != null || busy) {
+        if (!screenVisible.value || sdk.getPairingSecret() != null || busy) {
             runCatching {
                 transport.open()
                 FramedLink(transport).sendRaw(PairingMessageCodec.write(PairingMessage.Reject()))
@@ -858,7 +670,6 @@ class SyncManager(
             it.copy(
                 paired = true,
                 linkedDevice = sdk.getLinkedDevice(),
-                isAutoSyncActive = true,
                 pairingPrompt = null,
                 isPairing = false,
                 outcome = null
@@ -873,8 +684,9 @@ class SyncManager(
     /**
      * Runs the receiving half of a session.
      *
-     * The peer's request is put on screen and nothing crosses the link until the user answers, so a
-     * refusal leaves both devices untouched.
+     * The hello exchange already proved the initiator holds the pairing secret, so no user
+     * confirmation is needed: the request is answered immediately and the payload swap starts. A
+     * peer without the secret fails the handshake before this point.
      */
     private suspend fun serveSession(transport: SyncTransport, peerHello: SyncMessage.Hello) {
         val secret = sdk.getPairingSecret()
@@ -892,68 +704,37 @@ class SyncManager(
             return
         }
 
-        val snapshot = sdk.exportSyncSnapshot()
-        val answer = CompletableDeferred<Boolean>()
-        pendingApproval = answer
         busy(SyncPhase.Connecting)
 
-        // A paired peer that this app is already watching for is trusted to start the exchange.
-        // The prompt remains for anyone else, including a device paired out of band but not yet
-        // remembered as the linked peer, but only on the sync screen where it can be answered.
-        val linked = currentState.value.linkedDevice
-        val autoAccept = autoSyncSurfaceVisible() &&
-            currentState.value.isAutoSyncActive &&
-            linked != null &&
-            peerHello.device.isSessionPeerOf(linked)
-        val quiet = autoAccept || !screenVisible.value
-
+        // The hello exchange already proved the peer holds the pairing secret, so a paired device
+        // syncs without a per-session code or confirmation. The request is still read and answered
+        // explicitly, which is what keeps the two sides in step.
         val result = runCatching {
             runSyncSession(
                 transport = transport,
                 local = localDescriptor(secret),
                 secret = secret,
-                snapshot = snapshot,
-                request = null,
-                onRequest = { request ->
-                    // The surfaces can disappear between the connection arriving and the request
-                    // reaching this point. Declining keeps the peer from waiting on a prompt that
-                    // no one can see; home has no UI for an unknown peer either.
-                    if (!autoSyncSurfaceVisible()) {
-                        false
-                    } else if (autoAccept) {
-                        true
-                    } else if (!screenVisible.value) {
-                        false
-                    } else {
-                        currentState.update { it.copy(incomingRequest = request.toIncomingRequest()) }
-                        answer.await()
-                    }
+                localAppliedVersion = sdk.appliedPeerVersion(),
+                export = { peerAppliedVersion ->
+                    sdk.exportSyncSnapshot(sinceVersion = peerAppliedVersion)
+                },
+                initiate = false,
+                onRequest = {
+                    // Bytes are about to move; the bar stays indeterminate until the first chunk
+                    // reports a real percentage.
+                    transferring()
+                    true
+                },
+                onProgress = { percent ->
+                    currentState.update { it.copy(transferProgress = percent) }
                 },
                 peerHello = peerHello
             )
         }
 
-        pendingApproval = null
-        currentState.update { it.copy(incomingRequest = null, isIncomingRequestAnswered = true) }
-
         result
-            .onSuccess { outcome -> finishSession(outcome, quiet = quiet) }
-            .onFailure { error ->
-                // An automatic session is not something the user asked for, so a failed one stays
-                // silent. The initiator retries on its own; this side stays armed to accept it.
-                if (quiet) silentFail() else fail(error)
-            }
-    }
-
-    private fun answer(accepted: Boolean) {
-        pendingApproval?.complete(accepted)
-        currentState.update {
-            it.copy(
-                incomingRequest = null,
-                isIncomingRequestAnswered = true,
-                outcome = if (accepted) null else SyncOutcome.Declined
-            )
-        }
+            .onSuccess { outcome -> finishSession(outcome) }
+            .onFailure { error -> fail(error) }
     }
 
     private fun selectDevice(deviceId: String) {
@@ -968,10 +749,7 @@ class SyncManager(
             return
         }
 
-        // A manual sync owns the radio for its duration. The automatic loop starts again from
-        // finishSession once this one is done.
-        stopAutoSync()
-
+        // A manual sync owns the radio for its duration; nothing else starts one in the background.
         // A linked peer is always found by its advertised fingerprint. Its BLE address rotates, so
         // reusing a picker row from an earlier session can point at an address that no longer
         // exists. Only an out-of-band pairing, which has no linked device yet, falls back to the
@@ -1019,23 +797,25 @@ class SyncManager(
                 return@launch
             }
 
-            val snapshot = sdk.exportSyncSnapshot()
             val descriptor = localDescriptor(secret)
-            currentState.update { it.copy(phase = SyncPhase.Transferring) }
+            transferring()
 
             runCatching {
                 runSyncSession(
                     transport = connected,
                     local = descriptor,
                     secret = secret,
-                    snapshot = snapshot,
-                    request = SyncMessage.Request(
-                        device = descriptor,
-                        transactionCount = snapshot.transactions.size
-                    ),
+                    localAppliedVersion = sdk.appliedPeerVersion(),
+                    export = { peerAppliedVersion ->
+                        sdk.exportSyncSnapshot(sinceVersion = peerAppliedVersion)
+                    },
+                    initiate = true,
                     // Initiating, so a request arriving here would mean the roles were reversed; treating
                     // it as a refusal keeps a mislabelled peer from pushing data.
-                    onRequest = { false }
+                    onRequest = { false },
+                    onProgress = { percent ->
+                        currentState.update { it.copy(transferProgress = percent) }
+                    }
                 )
             }.onSuccess { outcome -> finishSession(outcome) }.onFailure { error ->
                 val linked = currentState.value.linkedDevice
@@ -1053,199 +833,6 @@ class SyncManager(
         }
     }
 
-    /**
-     * Starts the automatic loop when this device is the initiator, or leaves the surface armed when
-     * the peer is.
-     *
-     * Both sides need [SyncState.isAutoSyncActive] so the receiver can accept without a prompt, but
-     * only the side chosen by [shouldInitiateAutoSync] scans. That is what lets both surfaces stay
-     * open without racing each other.
-     */
-    private suspend fun startAutoSyncIfPossible(
-        startDelayMillis: Long = AutoSyncStartDelayMillis
-    ) = autoSyncStartMutex.withLock {
-        val state = currentState.value
-        val linked = state.linkedDevice ?: return@withLock
-        if (!state.paired ||
-            !state.liveSyncSupported ||
-            !autoSyncSurfaceVisible() ||
-            !hasNearbyDevicePermissions()
-        ) {
-            return@withLock
-        }
-
-        currentState.update { it.copy(isAutoSyncActive = true) }
-        if (autoSyncJob?.isActive == true) return@withLock
-
-        val localId = state.deviceId.ifBlank { sdk.deviceId() }
-        if (!shouldInitiateAutoSync(localId, linked.deviceId)) return@withLock
-
-        // LAZY so the field is assigned before the loop can finish and clear it. The identity check
-        // in finally keeps an older loop from clearing a newer one.
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                autoSyncLoop(startDelayMillis)
-            } finally {
-                if (autoSyncJob === coroutineContext[Job]) {
-                    autoSyncJob = null
-                    currentState.update { it.copy(isAutoSyncActive = false) }
-                }
-            }
-        }
-        autoSyncJob = job
-        job.start()
-    }
-
-    /**
-     * Watches for the linked peer while home or the sync screen is open.
-     *
-     * A failed attempt is deliberately silent: the peer being out of range is the normal state, not
-     * an error the user needs to dismiss. Once a session completes, the loop cools down before
-     * scanning again so two idle devices are not in a permanent scan/connect cycle. Home polls less
-     * often than the sync screen, because it tends to stay open much longer.
-     */
-    private suspend fun autoSyncLoop(startDelayMillis: Long) {
-        delay(startDelayMillis)
-
-        while (autoSyncSurfaceVisible()) {
-            val state = currentState.value
-            val linked = state.linkedDevice ?: return
-            if (!state.paired) return
-            if (!shouldInitiateAutoSync(state.deviceId.ifBlank { sdk.deviceId() }, linked.deviceId)) {
-                return
-            }
-
-            if (state.isPairing || state.isPairingInProgress || state.isSyncing) {
-                delay(AutoSyncBusyPollMillis)
-                continue
-            }
-
-            val current = ensureAutoSyncLink() ?: return
-            val device = findAutoSyncPeer(current)
-            if (device == null) {
-                delay(autoSyncRetryDelay())
-                continue
-            }
-
-            val completed = runAutoSync(current, device)
-            delay(if (completed) autoSyncCooldownDelay() else autoSyncRetryDelay())
-        }
-    }
-
-    /** The sync screen is actively watched, so it may retry quickly; home and the service wait longer. */
-    private fun autoSyncRetryDelay(): Long = when {
-        screenVisible.value -> AutoSyncRetryMillis
-        homeVisible.value -> HomeAutoSyncRetryMillis
-        else -> BackgroundAutoSyncRetryMillis
-    }
-
-    private fun autoSyncCooldownDelay(): Long = when {
-        screenVisible.value -> AutoSyncCooldownMillis
-        homeVisible.value -> HomeAutoSyncCooldownMillis
-        else -> BackgroundAutoSyncCooldownMillis
-    }
-
-    /** Opens the radio if it is not already up, without turning a failed attempt into an outcome. */
-    private suspend fun ensureAutoSyncLink(): SyncLink? = linkMutex.withLock {
-        link?.let { return@withLock it }
-        try {
-            startLink().also { listenForIncomingSessions(it) }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /**
-     * Finds the linked peer, or notices that it has advertised the unpaired placeholder.
-     *
-     * Only automatic sync uses this variant: a peer that removed its secret should not keep this
-     * surface scanning forever, but a manual attempt still reports the ordinary "not close enough"
-     * failure until it actually sees the revocation.
-     */
-    private suspend fun findAutoSyncPeer(current: SyncLink): NearbyDevice? {
-        val linked = sdk.getLinkedDevice() ?: return null
-        val found = scanForPeer(current, PairedSyncScanMillis) { descriptor ->
-            descriptor.isLinkedPeer(linked) || descriptor.revokesLink(linked)
-        } ?: return null
-
-        if (found.descriptor.revokesLink(linked)) {
-            forgetPairing()
-            return null
-        }
-        return found.toNearbyDevice()
-    }
-
-    /** Runs one automatic session and returns whether it completed, so the loop can pick a delay. */
-    private suspend fun runAutoSync(current: SyncLink, device: NearbyDevice): Boolean {
-        val secret = sdk.getPairingSecret() ?: return false
-        busy(SyncPhase.Connecting)
-
-        val connected = runCatching { current.connectTo(device.id) }.getOrElse {
-            silentFail()
-            return false
-        }
-
-        val snapshot = runCatching { sdk.exportSyncSnapshot() }.getOrElse {
-            silentFail()
-            return false
-        }
-        val descriptor = localDescriptor(secret)
-        currentState.update { it.copy(phase = SyncPhase.Transferring) }
-
-        val result = runCatching {
-            runSyncSession(
-                transport = connected,
-                local = descriptor,
-                secret = secret,
-                snapshot = snapshot,
-                request = SyncMessage.Request(
-                    device = descriptor,
-                    transactionCount = snapshot.transactions.size
-                ),
-                onRequest = { false }
-            )
-        }
-
-        return result.fold(
-            onSuccess = { outcome ->
-                finishSession(outcome, quiet = true)
-                true
-            },
-            onFailure = { error ->
-                if (error is SyncProtocolException.PeerUnpaired) {
-                    forgetPairing()
-                } else {
-                    silentFail()
-                }
-                false
-            }
-        )
-    }
-
-    /** Clears a failed automatic attempt without putting a card in front of the user. */
-    private fun silentFail() {
-        currentState.update { it.copy(isSyncing = false, phase = null, outcome = null) }
-        stopLinkIfScreenLeft()
-    }
-
-    /** Stops the automatic loop unless a transfer is already using the radio. */
-    private fun stopAutoSync() {
-        // An active transfer is allowed to finish after the user leaves, as with a manual sync.
-        // Its loop will notice the invisible surface and clear this flag on the way out.
-        if (currentState.value.isSyncing) return
-
-        autoSyncJob?.cancel()
-        autoSyncJob = null
-        currentState.update { it.copy(isAutoSyncActive = false) }
-    }
-
-    /** Stops the loop only when neither home nor the sync screen still needs it. */
-    private fun stopAutoSyncIfHidden() {
-        if (autoSyncSurfaceVisible()) return
-        stopAutoSync()
-    }
 
     /** Records a completed exchange, so the paired card can show when it last happened. */
     private suspend fun recordSyncCompleted() {
@@ -1257,18 +844,17 @@ class SyncManager(
     /**
      * Merges what the peer sent, or reports that there was nothing to do.
      *
-     * @param quiet true for an automatic session: an "already up to date" result is not worth a
-     *   card that would reappear every time the cooldown expires. A merge that added rows still
-     *   shows its outcome, because that is useful information the user did not have to ask for.
+     * Manual sync means the result is always worth showing: the user just asked for it.
      */
-    private suspend fun finishSession(outcome: SyncSessionResult, quiet: Boolean = false) {
+    private suspend fun finishSession(outcome: SyncSessionResult) {
         try {
             when (outcome) {
                 SyncSessionResult.Declined -> currentState.update {
                     it.copy(
                         isSyncing = false,
                         phase = null,
-                        outcome = if (quiet) null else SyncOutcome.Declined
+                        transferProgress = null,
+                        outcome = SyncOutcome.Declined
                     )
                 }
 
@@ -1285,19 +871,16 @@ class SyncManager(
                             it.copy(
                                 isSyncing = false,
                                 phase = null,
-                                outcome = if (quiet) null else SyncOutcome.UpToDate
+                                transferProgress = null,
+                                outcome = SyncOutcome.UpToDate
                             )
                         }
+                        scheduleOutcomeDismiss(SyncOutcome.UpToDate)
                     } else {
-                        merge(snapshot, quiet = quiet)
+                        merge(snapshot)
                     }
                 }
             }
-
-            // A manual sync cancels the automatic loop, so this is where it comes back. The
-            // cooldown avoids scanning again immediately after the user just synced. From an
-            // automatic session this is a no-op: the loop that called us is still active.
-            startAutoSyncIfPossible(startDelayMillis = AutoSyncCooldownMillis)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (throwable: Throwable) {
@@ -1345,7 +928,14 @@ class SyncManager(
                     fail(it)
                     return@launch
                 }
-            currentState.update { it.copy(isSyncing = false, phase = null, outgoingCode = outgoing) }
+            currentState.update {
+                it.copy(
+                    isSyncing = false,
+                    phase = null,
+                    transferProgress = null,
+                    outgoingCode = outgoing
+                )
+            }
             sideEffect.send(SyncSideEffect.CopyToClipboard(outgoing))
         }
     }
@@ -1361,12 +951,13 @@ class SyncManager(
         }
     }
 
-    private suspend fun merge(snapshot: SyncSnapshot, quiet: Boolean = false) {
-        currentState.update { it.copy(phase = SyncPhase.Merging) }
+    private suspend fun merge(snapshot: SyncSnapshot) {
+        currentState.update { it.copy(phase = SyncPhase.Merging, transferProgress = null) }
         val result = sdk.importSyncSnapshot(snapshot)
         val outcome = when (result) {
-            // Each device contributes only its own rows, so "received" is the peer's ledger, not the
-            // number of changes. Rows the peer sent but does not own are not counted as received.
+            // "applied" counts inserts, modifications and tombstones that actually changed a row, so
+            // an up-to-date device reports zero whether it received a delta or a full ledger (the
+            // sync-code path still sends one).
             is SyncImportResult.Merged -> if (result.stats.applied == 0) {
                 SyncOutcome.UpToDate
             } else {
@@ -1380,9 +971,11 @@ class SyncManager(
             it.copy(
                 isSyncing = false,
                 phase = null,
-                outcome = if (quiet && outcome == SyncOutcome.UpToDate) null else outcome
+                transferProgress = null,
+                outcome = outcome
             )
         }
+        scheduleOutcomeDismiss(outcome)
     }
 
     private fun unpair() {
@@ -1392,7 +985,6 @@ class SyncManager(
             val secret = sdk.getPairingSecret()
             val linked = sdk.getLinkedDevice()
 
-            stopAutoSync()
             stopScanning()
             forgetPairing()
             currentState.update { it.copy(nearbyDevices = emptyList(), selectedDeviceId = null) }
@@ -1410,13 +1002,10 @@ class SyncManager(
 
     /** Drops the pairing locally and advertises the unpaired placeholder on the existing link. */
     private suspend fun forgetPairing() {
-        stopAutoSync()
-        // A prompt that was waiting on the old link has nothing left to authorize. Releasing it as a
-        // refusal keeps a pairing or sync session from sitting on screen after the link is gone.
+        // A comparison waiting on the old link has nothing left to authorize. Releasing it as a
+        // refusal keeps a pairing session from sitting on screen after the link is gone.
         pendingPairingApproval?.complete(false)
-        pendingApproval?.complete(false)
         pendingPairingApproval = null
-        pendingApproval = null
 
         sdk.clearPairingSecret()
         currentState.update {
@@ -1424,15 +1013,13 @@ class SyncManager(
                 paired = false,
                 linkedDevice = null,
                 lastSyncedAt = null,
-                isAutoSyncActive = false,
                 isSyncing = false,
                 phase = null,
+                transferProgress = null,
                 isPairingInProgress = false,
                 pairingCode = null,
                 pairingPrompt = null,
                 isPairing = false,
-                incomingRequest = null,
-                isIncomingRequestAnswered = true,
                 outgoingCode = null,
                 outcome = null
             )
@@ -1520,26 +1107,72 @@ class SyncManager(
         sdk.getPairingSecret() ?: throw SyncProtocolException.Unauthenticated
 
     private fun busy(phase: SyncPhase) {
-        currentState.update { it.copy(isSyncing = true, phase = phase, outcome = null) }
+        outcomeDismissJob?.cancel()
+        outcomeDismissJob = null
+        currentState.update {
+            it.copy(
+                isSyncing = true,
+                phase = phase,
+                transferProgress = null,
+                outcome = null
+            )
+        }
+    }
+
+    /**
+     * Marks the session as moving bytes, without claiming a percentage yet.
+     *
+     * The card stays indeterminate until the first chunk reports progress. That covers the gap
+     * between the peer accepting and the first frame arriving, and stops a large transfer from
+     * sitting at a misleading 0%.
+     */
+    private fun transferring() {
+        outcomeDismissJob?.cancel()
+        outcomeDismissJob = null
+        currentState.update {
+            it.copy(
+                isSyncing = true,
+                phase = SyncPhase.Transferring,
+                transferProgress = null,
+                outcome = null
+            )
+        }
+    }
+
+    /**
+     * Clears a successful result banner after [OutcomeDismissMillis].
+     *
+     * The banner confirms that the sync the user just asked for finished; once it has been read it is
+     * only clutter. A failure or a refusal stays on screen until the next action, because its text is
+     * what explains how to retry. The equality check keeps a timer from clearing a newer result that
+     * happens to have the same value.
+     */
+    private fun scheduleOutcomeDismiss(outcome: SyncOutcome) {
+        outcomeDismissJob?.cancel()
+        outcomeDismissJob = null
+        if (outcome !is SyncOutcome.Merged && outcome != SyncOutcome.UpToDate) return
+        outcomeDismissJob = scope.launch {
+            delay(OutcomeDismissMillis)
+            currentState.update { state ->
+                if (state.outcome == outcome) state.copy(outcome = null) else state
+            }
+        }
     }
 
     private fun fail(throwable: Throwable) = fail(throwable.toSyncFailure())
 
     private fun fail(failure: SyncFailure) {
+        outcomeDismissJob?.cancel()
+        outcomeDismissJob = null
         currentState.update {
             it.copy(
                 isSyncing = false,
                 phase = null,
+                transferProgress = null,
                 outcome = SyncOutcome.Failed(failure)
             )
         }
         stopLinkIfScreenLeft()
-
-        // A failed manual attempt should not leave automatic sync switched off for the rest of the
-        // visit: retry silently, so the exchange happens by itself once the peer comes back.
-        if (autoSyncSurfaceVisible()) {
-            scope.launch { startAutoSyncIfPossible(startDelayMillis = AutoSyncRetryMillis) }
-        }
     }
 
     private fun Throwable.toSyncFailure(): SyncFailure = when (this) {
@@ -1602,18 +1235,6 @@ private fun DeviceDescriptor.toNearbyDevice() = NearbyDevice(
     fingerprint = fingerprint
 )
 
-private fun IncomingSyncRequest.toIncomingRequest() = IncomingRequest(
-    device = NearbyDevice(
-        id = device.deviceId,
-        deviceId = device.deviceId,
-        alias = device.alias,
-        model = device.model,
-        type = device.type,
-        fingerprint = device.fingerprint
-    ),
-    transactionCount = transactionCount
-)
-
 /**
  * Whether an advertised descriptor is the device stored as linked.
  *
@@ -1651,42 +1272,14 @@ private const val ScanWindowMillis = 15_000L
 /** Settling time between closing the pairing link and opening the first sync link on the same peer. */
 private const val PairingToSyncDelayMillis = 250L
 
+/** How long a successful sync result stays on screen before clearing itself. */
+private const val OutcomeDismissMillis = 3_000L
+
 /** Short enough not to hold the picker up, long enough to see a peer that is already advertising. */
 private const val PeerValidationScanMillis = 2_000L
 
 /** A paired peer is already advertising; this is long enough to catch it without feeling stuck. */
 private const val PairedSyncScanMillis = 15_000L
-
-/** Let the screen settle and the other device finish its own entry scan before taking the radio. */
-private const val AutoSyncStartDelayMillis = 1_500L
-
-/** Re-check a busy screen often enough to start as soon as a manual transfer ends. */
-private const val AutoSyncBusyPollMillis = 1_000L
-
-/** Silence between failed or fruitless scans; the peer being out of range is normal. */
-private const val AutoSyncRetryMillis = 4_000L
-
-/** Wait after a successful exchange so two idle screens are not in a permanent sync loop. */
-private const val AutoSyncCooldownMillis = 30_000L
-
-/**
- * Home stays open for much longer than the sync screen, so it checks less often.
- *
- * It still catches up within a few seconds once both phones have home open; scanning every few
- * seconds forever would drain the battery for no benefit.
- */
-private const val HomeAutoSyncRetryMillis = 20_000L
-
-private const val HomeAutoSyncCooldownMillis = 60_000L
-
-/**
- * Background scans are the most expensive ones: they run while the user is not watching, often with
- * the screen off. They are deliberately slower than the home ones while still catching a peer that
- * comes into range within a couple of minutes.
- */
-private const val BackgroundAutoSyncRetryMillis = 60_000L
-
-private const val BackgroundAutoSyncCooldownMillis = 5 * 60_000L
 
 /** A revocation is useful as soon as it is sent, so this window is deliberately brief. */
 private const val UnpairNotifyScanMillis = 3_000L

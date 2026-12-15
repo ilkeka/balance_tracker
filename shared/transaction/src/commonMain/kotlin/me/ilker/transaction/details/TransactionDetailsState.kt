@@ -9,6 +9,10 @@ sealed interface TransactionDetailsState: State {
     data class DetailsLoadedState(
         val transaction: TransactionDomainModel,
         /** False when the transaction was created on the paired device. */
-        val isOwned: Boolean
+        val isOwned: Boolean,
+        /** True while the delete request is in flight; keeps the CTA from submitting twice. */
+        val isDeleting: Boolean = false,
+        /** True while the transaction is being loaded before navigating to the edit screen. */
+        val isOpeningEdit: Boolean = false
     ): TransactionDetailsState
 }

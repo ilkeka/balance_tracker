@@ -14,11 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import me.ilker.sync.transport.AndroidContextHolder
@@ -28,40 +24,11 @@ import me.ilker.sync.transport.LegacyScanPermission
 actual fun BindSyncPlatformContext() {
     val context = LocalContext.current
 
-    // Only the application context is kept, and it is intentionally not cleared on dispose: the
-    // background sync service may outlive the composition, and it needs the context to open BLE.
-    // The application itself also records it at process start, so this is just a safety net for a
-    // process that somehow reached the UI first.
+    // Only the application context is kept. The application itself also records it at process
+    // start, so this is just a safety net for a process that somehow reached the UI first.
     DisposableEffect(context) {
         AndroidContextHolder.context = context.applicationContext
         onDispose { }
-    }
-}
-
-/**
- * Requests the notification permission the foreground sync service posts through.
- *
- * Android 13 made notifications a runtime grant. Without it the service still runs, but its ongoing
- * notification is only listed in the task manager, which makes the background work look invisible.
- * The prompt is tied to an actual pairing rather than app startup, and is asked once per process so
- * recomposition does not repeat it.
- */
-@Composable
-actual fun RequestBackgroundSyncNotificationPermission(enabled: Boolean) {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    var requested by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(enabled, context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
-        if (!enabled || requested) return@LaunchedEffect
-        if (context.hasPermission(Manifest.permission.POST_NOTIFICATIONS)) return@LaunchedEffect
-
-        requested = true
-        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 

@@ -42,11 +42,11 @@ data class SyncedBudget(
 /**
  * The transactions one device contributes to a sync, plus the shared per-month spending limits.
  *
- * Each device sends only the transaction rows it created. Rows received from the peer are stored and
- * shown, but are never echoed back: only their author can change them. Budgets are not per-device
- * rows, so both devices send their whole budget set; equal versions merge to no change. A snapshot is
- * exchanged in full on every sync rather than as a delta, which needs no per-peer cursor to be
- * persisted.
+ * Each device sends only the transaction rows it created that the peer has not applied yet. Rows
+ * received from the peer are stored and shown, but are never echoed back: only their author can
+ * change them. Insertions, modifications and soft deletes all bump the record version, so one
+ * version cursor captures all three. Budgets are not per-device rows, so each device sends the ones
+ * newer than the same cursor; equal versions merge to no change.
  */
 @Serializable
 data class SyncSnapshot(

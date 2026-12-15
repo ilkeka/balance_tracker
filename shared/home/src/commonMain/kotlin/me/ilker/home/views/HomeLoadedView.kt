@@ -67,7 +67,6 @@ import me.ilker.balance_tracker.resources.add
 import me.ilker.balance_tracker.resources.balance
 import me.ilker.balance_tracker.resources.expense_total
 import me.ilker.balance_tracker.resources.income_total
-import me.ilker.balance_tracker.resources.latest_transactions
 import me.ilker.balance_tracker.resources.month_names
 import me.ilker.balance_tracker.resources.month_names_short
 import me.ilker.balance_tracker.resources.next_month
@@ -76,6 +75,7 @@ import me.ilker.balance_tracker.resources.previous_month
 import me.ilker.balance_tracker.resources.previous_year
 import me.ilker.balance_tracker.resources.see_all
 import me.ilker.balance_tracker.resources.select_month
+import me.ilker.balance_tracker.resources.transactions
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionType
@@ -555,7 +555,7 @@ private fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = stringResource(Res.string.latest_transactions),
+            text = stringResource(Res.string.transactions),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,

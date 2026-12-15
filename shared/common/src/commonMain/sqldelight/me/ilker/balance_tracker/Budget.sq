@@ -18,6 +18,12 @@ WHERE yearMonth = :yearMonth;
 getSyncedBudgets:
 SELECT yearMonth, amount, version, originId FROM Budget;
 
+-- Budgets are shared settings rather than rows owned by one author, so the same high-water mark
+-- applies to every row: whatever changed after the peer last applied our records is sent.
+getSyncedBudgetsSince:
+SELECT yearMonth, amount, version, originId FROM Budget
+WHERE :sinceVersion = 0 OR version > :sinceVersion;
+
 insertOrReplaceBudget:
 INSERT OR REPLACE INTO Budget(yearMonth, amount, version, originId)
 VALUES (:yearMonth, :amount, :version, :originId);

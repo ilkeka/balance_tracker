@@ -425,7 +425,96 @@ class SyncSessionTest {
     }
 
     @Test
-    fun `the approval prompt identifies the peer by its advertised name and fingerprint`() = runTest {
+    fun `each side exports from the cursor the peer advertised`() = runTest {
+        val (initiator, receiver) = transports()
+        val initiatorCursor = CompletableDeferred<Long>()
+        val receiverCursor = CompletableDeferred<Long>()
+        val announcedCount = CompletableDeferred<Int>()
+
+        val server = backgroundScope.async {
+            runSyncSession(
+                transport = receiver,
+                local = descriptor(deviceId = "bbbb"),
+                secret = Secret,
+                localAppliedVersion = 7,
+                export = { cursor ->
+                    receiverCursor.complete(cursor)
+                    snapshot("bbbb", count = 1)
+                },
+                initiate = false,
+                onRequest = { request ->
+                    announcedCount.complete(request.transactionCount)
+                    true
+                }
+            )
+        }
+
+        val result = runSyncSession(
+            transport = initiator,
+            local = descriptor(),
+            secret = Secret,
+            localAppliedVersion = 12,
+            export = { cursor ->
+                initiatorCursor.complete(cursor)
+                snapshot("aaaa", count = 3)
+            },
+            initiate = true,
+            onRequest = { false }
+        )
+
+        // Each side receives the other's cursor in the hello, before it builds its delta.
+        assertEquals(7, initiatorCursor.await())
+        assertEquals(12, receiverCursor.await())
+        // The prompt shows the initiator's delta size rather than its whole ledger.
+        assertEquals(3, announcedCount.await())
+        assertIs<SyncSessionResult.Completed>(result)
+        server.await()
+    }
+
+    @Test
+    fun `transfer progress climbs to one hundred percent`() = runTest {
+        val (initiator, receiver) = transports()
+        val updates = mutableListOf<Int>()
+
+        val server = backgroundScope.async {
+            runSyncSession(
+                transport = receiver,
+                local = descriptor(deviceId = "bbbb"),
+                secret = Secret,
+                localAppliedVersion = 0,
+                export = { snapshot("bbbb", count = 40) },
+                initiate = false,
+                onRequest = { true }
+            )
+        }
+
+        val result = runSyncSession(
+            transport = initiator,
+            local = descriptor(),
+            secret = Secret,
+            localAppliedVersion = 0,
+            export = { snapshot("aaaa", count = 40) },
+            initiate = true,
+            onRequest = { false },
+            onProgress = { updates += it }
+        )
+
+        assertIs<SyncSessionResult.Completed>(result)
+        server.await()
+
+        // Many chunks in both directions, so the percentage has room to move.
+        assertTrue(updates.isNotEmpty())
+        assertTrue(updates.all { it in 0..100 }, "out of range: $updates")
+        assertTrue(
+            updates.zipWithNext().all { (previous, next) -> next >= previous },
+            "progress went backwards: $updates"
+        )
+        // Sending fills the first half and receiving the second, ending at a completed transfer.
+        assertEquals(100, updates.last())
+    }
+
+    @Test
+    fun `the sync request describes the peer by its advertised name and fingerprint`() = runTest {
         val (initiator, receiver) = transports()
         val seen = CompletableDeferred<IncomingSyncRequest>()
 
@@ -482,6 +571,19 @@ class SyncMessageCodecTest {
         assertFailsWith<SyncProtocolException.Unauthenticated> {
             SyncMessageCodec.read("""{"kind":"NotOurMessage"}""")
         }
+    }
+
+    @Test
+    fun `a hello without a cursor is treated as a first sync`() {
+        // An older peer does not know the field. It must decode as zero, which makes this side send
+        // its whole authored ledger instead of silently withholding rows.
+        val encoded = SyncMessageCodec.write(
+            SyncMessage.Hello(device = descriptor(), proof = "abc123", appliedPeerVersion = 5)
+        ).replace(""","appliedPeerVersion":5""", "")
+
+        val decoded = assertIs<SyncMessage.Hello>(SyncMessageCodec.read(encoded))
+
+        assertEquals(0, decoded.appliedPeerVersion)
     }
 
     @Test

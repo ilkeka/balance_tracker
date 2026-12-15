@@ -77,7 +77,6 @@
     <string name="expense_total">Total expense</string>
     <string name="income">Income</string>
     <string name="income_total">Total income</string>
-    <string name="latest_transactions">Latest transactions</string>
     <string name="new_transaction">New Transaction</string>
     <string name="next_month">Next month</string>
     <string name="next_year">Next year</string>
@@ -107,15 +106,11 @@
     <string name="settings_sync_description">Pair with another device and sync your transactions.</string>
     <string name="settings_title">Settings</string>
     <string name="start_create_transaction">Start creating transactions in order to track and analyze them.</string>
-    <string name="sync_accept">Accept</string>
-    <string name="sync_auto_on">Syncs automatically when both apps are open</string>
-    <string name="sync_bluetooth_disabled">Turn on Bluetooth to sync</string>
     <string name="sync_bluetooth_unavailable">Bluetooth is unavailable on this device</string>
     <string name="sync_cancel">Cancel</string>
     <string name="sync_close">Close</string>
     <string name="sync_code">Code %1$s</string>
     <string name="sync_connecting">Connecting</string>
-    <string name="sync_decline">Decline</string>
     <string name="sync_declined">The other device declined</string>
     <string name="sync_device_type_desktop">Computer</string>
     <string name="sync_device_type_mobile">Phone</string>
@@ -133,9 +128,6 @@
     <string name="sync_failed">Sync failed</string>
     <string name="sync_import_code_placeholder">Paste the sync code</string>
     <string name="sync_import_document">Import sync code</string>
-    <string name="sync_incoming_description">%1$s wants to sync with this device</string>
-    <string name="sync_incoming_exchange">Your transactions will be shared too.</string>
-    <string name="sync_incoming_title">Sync request</string>
     <string name="sync_incoming_verify">Check that this code matches on both devices</string>
     <string name="sync_incompatible">That device uses a different version of the app</string>
     <string name="sync_keep_nearby">Keep both devices close together.</string>
@@ -187,10 +179,6 @@
     <plurals name="search_results">
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
-    </plurals>
-    <plurals name="sync_incoming_shared">
-        <item quantity="one">It has %1$d transaction to share</item>
-        <item quantity="other">It has %1$d transactions to share</item>
     </plurals>
     <plurals name="sync_success_added">
         <item quantity="one">Synced %1$d change</item>

@@ -33,10 +33,13 @@ class TransactionDetailsManager(
                 .collect { transaction ->
                     transaction
                         ?.let { transactionDomainModel ->
-                            managerState.update {
+                            managerState.update { previousState ->
+                                val previousLoadedState = previousState as? TransactionDetailsState.DetailsLoadedState
                                 TransactionDetailsState.DetailsLoadedState(
                                     transaction = transactionDomainModel,
-                                    isOwned = transactionDomainModel.originId == localDeviceId
+                                    isOwned = transactionDomainModel.originId == localDeviceId,
+                                    isDeleting = previousLoadedState?.isDeleting ?: false,
+                                    isOpeningEdit = previousLoadedState?.isOpeningEdit ?: false
                                 )
                             }
                         }
@@ -57,25 +60,56 @@ class TransactionDetailsManager(
     override val sideEffect: Channel<TransactionDetailsSideEffect> = Channel(capacity = 1)
 
     private fun deleteTransaction() {
-        if (!canModify()) return
+        val currentState = managerState.value as? TransactionDetailsState.DetailsLoadedState ?: return
+        if (!currentState.isOwned || currentState.isDeleting) return
+
+        managerState.value = currentState.copy(isDeleting = true)
+
         scope.launch {
-            sdk.deleteTransaction(id = id)
-            sideEffect.trySend(
-                TransactionDetailsSideEffect.TransactionDeleted(
-                    text = getString(Res.string.delete_transaction_success_feedback)
+            runCatching {
+                sdk.deleteTransaction(id = id)
+            }.onSuccess {
+                sideEffect.trySend(
+                    TransactionDetailsSideEffect.TransactionDeleted(
+                        text = getString(Res.string.delete_transaction_success_feedback)
+                    )
                 )
-            )
-            delay(1.seconds)
-            sideEffect.trySend(TransactionDetailsSideEffect.Back)
+                delay(1.seconds)
+                sideEffect.trySend(TransactionDetailsSideEffect.Back)
+            }.onFailure {
+                managerState.update { state ->
+                    if (state is TransactionDetailsState.DetailsLoadedState) {
+                        state.copy(isDeleting = false)
+                    } else {
+                        state
+                    }
+                }
+            }
         }
     }
 
     private fun editTransaction(id: Long) {
-        if (!canModify()) return
+        val currentState = managerState.value as? TransactionDetailsState.DetailsLoadedState ?: return
+        if (!currentState.isOwned || currentState.isOpeningEdit || currentState.isDeleting) return
+
+        managerState.value = currentState.copy(isOpeningEdit = true)
+
         scope.launch {
-            sdk.getTransactionById(id = id)?.let {
+            val transaction = runCatching {
+                sdk.getTransactionById(id = id)
+            }.getOrNull()
+
+            managerState.update { state ->
+                if (state is TransactionDetailsState.DetailsLoadedState) {
+                    state.copy(isOpeningEdit = false)
+                } else {
+                    state
+                }
+            }
+
+            if (transaction != null) {
                 sideEffect.trySend(TransactionDetailsSideEffect.Edit(id = id))
-            } ?: run {
+            } else {
                 sideEffect.trySend(
                     TransactionDetailsSideEffect.ShowError(
                         code = TransactionDetailsSideEffect.ShowError.ErrorCode.NOT_FOUND
@@ -84,7 +118,4 @@ class TransactionDetailsManager(
             }
         }
     }
-
-    private fun canModify(): Boolean =
-        (managerState.value as? TransactionDetailsState.DetailsLoadedState)?.isOwned == true
 }

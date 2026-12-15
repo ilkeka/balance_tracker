@@ -35,7 +35,16 @@ internal sealed interface SyncMessage {
         override val protocolVersion: Int = SyncPayloadCodec.Version,
         val device: DeviceDescriptor,
         /** HMAC over the sender's device id, proving this side holds the pairing secret. */
-        val proof: String
+        val proof: String,
+        /**
+         * Highest version of the receiver's own records this device has already applied, or zero
+         * when nothing has been applied yet.
+         *
+         * Carried in the hello because each side needs the peer's cursor before it decides what to
+         * send: the initiator to size its request, the receiver to build its own delta after the
+         * user accepts. A missing field decodes as zero, so an older peer simply receives everything.
+         */
+        val appliedPeerVersion: Long = 0
     ) : SyncMessage
 
     /**
@@ -120,10 +129,11 @@ internal data class IncomingSyncRequest(
     val transactionCount: Int
 ) {
     /**
-     * The public half of the pairing secret, which both users compare before accepting.
+     * The public half of the pairing secret.
      *
-     * Two devices that paired out of band show the same six characters, which is what makes the
-     * approval meaningful rather than a blind accept.
+     * Kept on the request so a receiver that wants to confirm the peer's identity can compare it with
+     * the code shown by the pairing flow. A paired device accepts without a prompt, so production no
+     * longer displays it.
      */
     val verifyCode: String get() = device.fingerprint
 }
@@ -148,11 +158,23 @@ internal sealed interface SyncSessionResult {
 
 /**
  * Runs a full session over [transport]: hello exchange, the receiver's accept or reject, then the
- * snapshot swap in both directions.
+ * delta swap in both directions.
  *
- * @param request set on the initiating side, null on the receiving side.
+ * Each side advertises in its hello how much of the peer's ledger it has already applied. Once the
+ * peer's hello has been authenticated, [export] is called with that cursor and returns only the
+ * records the peer has not seen. The same payload is reused for the request size and the transfer.
+ *
+ * @param localAppliedVersion advertised in our hello. The peer's hello carries the matching value
+ *   for our ledger, which is what [export] receives.
+ * @param export builds this side's payload from the peer's applied-version cursor. Called after the
+ *   hello is authenticated, and on the receiving side only after the user accepts.
+ * @param initiate true for the side that pressed sync, false for the side that accepted the link.
  * @param onRequest called on the receiving side with the initiator's metadata. Suspending, because
  *   the user has to see the request and answer it before the session can continue.
+ * @param onProgress receives the overall percentage of the payload exchange, from 0 to 100. The two
+ *   directions each own half of the range: sending our payload fills 0-50 and reading the peer's
+ *   fills 50-100. That keeps the number monotonic even though both devices write at the same time,
+ *   and the chunk counts are known exactly on both sides.
  * @param peerHello the initiator's already-read hello, when this side received the connection and had
  *   to inspect the first message to know it was a sync at all.
  * @return [SyncSessionResult.Completed] carrying the peer's snapshot, or
@@ -162,16 +184,33 @@ internal suspend fun runSyncSession(
     transport: SyncTransport,
     local: DeviceDescriptor,
     secret: ByteArray,
-    snapshot: SyncSnapshot,
-    request: SyncMessage.Request?,
+    localAppliedVersion: Long,
+    export: suspend (peerAppliedVersion: Long) -> SyncSnapshot,
+    initiate: Boolean,
     onRequest: suspend (IncomingSyncRequest) -> Boolean,
-    peerHello: SyncMessage.Hello? = null
+    peerHello: SyncMessage.Hello? = null,
+    onProgress: (Int) -> Unit = {}
 ): SyncSessionResult {
     transport.open()
     try {
         val link = FramedLink(transport)
 
-        link.send(SyncMessage.Hello(device = local, proof = proof(secret, local.deviceId)))
+        // Chunk totals are exact, so a percentage made from them is too. Each direction gets half of
+        // the bar: the last sent chunk reads 50%, the last received chunk reads 100%.
+        val sending: (Int, Int) -> Unit = { sent, total ->
+            if (total > 0) onProgress(sent * 50 / total)
+        }
+        val receiving: (Int, Int) -> Unit = { received, total ->
+            if (total > 0) onProgress(50 + received * 50 / total)
+        }
+
+        link.send(
+            SyncMessage.Hello(
+                device = local,
+                proof = proof(secret, local.deviceId),
+                appliedPeerVersion = localAppliedVersion
+            )
+        )
 
         val peer = peerHello ?: when (val answer = link.read()) {
             is SyncMessage.Hello -> answer
@@ -186,14 +225,22 @@ internal suspend fun runSyncSession(
         // sides describe themselves before either asks for anything.
         val peerDevice = peer.device
 
-        if (request != null) {
-            link.send(request)
-            // The answer waits on a person on the other device, so it gets the approval budget rather
-            // than the short deadline that applies to chunks arriving during a transfer.
+        if (initiate) {
+            // Built before the request so its size still describes the payload about to move. The
+            // cursor comes from the authenticated hello, and the same payload is sent after the accept.
+            val outgoing = export(peer.appliedPeerVersion)
+            link.send(
+                SyncMessage.Request(
+                    device = local,
+                    transactionCount = outgoing.transactions.size
+                )
+            )
+            // The answer comes from the other device, so it gets the approval budget rather than the
+            // short deadline that applies to chunks arriving during a transfer.
             return when (link.read(timeoutMillis = ApprovalTimeoutMillis)) {
                 is SyncMessage.Accept -> {
-                    link.sendRaw(SyncPayloadCodec.seal(secret, snapshot))
-                    val peerSnapshot = link.openSnapshot(secret)
+                    link.sendRaw(SyncPayloadCodec.seal(secret, outgoing), onProgress = sending)
+                    val peerSnapshot = link.openSnapshot(secret, onProgress = receiving)
                     link.completeExchange()
                     SyncSessionResult.Completed(peerDevice, peerSnapshot)
                 }
@@ -217,14 +264,44 @@ internal suspend fun runSyncSession(
         link.send(if (accepted) SyncMessage.Accept() else SyncMessage.Reject())
         if (!accepted) return SyncSessionResult.Declined
 
-        link.sendRaw(SyncPayloadCodec.seal(secret, snapshot))
-        val peerSnapshot = link.openSnapshot(secret)
+        // Exported only after the accept: a declined request should not do any ledger work, and the
+        // delta must reflect the database as it is when the transfer actually starts.
+        val outgoing = export(peer.appliedPeerVersion)
+        link.sendRaw(SyncPayloadCodec.seal(secret, outgoing), onProgress = sending)
+        val peerSnapshot = link.openSnapshot(secret, onProgress = receiving)
         link.completeExchange()
         return SyncSessionResult.Completed(peerDevice, peerSnapshot)
     } finally {
         transport.close()
     }
 }
+
+/**
+ * Variant that filters nothing, kept for tests and callers that already have the exact payload.
+ *
+ * Production goes through the cursor-aware overload so each side sends only the rows the other has
+ * not applied. [request] only marks which side initiates; its count is recomputed from the payload.
+ */
+internal suspend fun runSyncSession(
+    transport: SyncTransport,
+    local: DeviceDescriptor,
+    secret: ByteArray,
+    snapshot: SyncSnapshot,
+    request: SyncMessage.Request?,
+    onRequest: suspend (IncomingSyncRequest) -> Boolean,
+    peerHello: SyncMessage.Hello? = null,
+    onProgress: (Int) -> Unit = {}
+): SyncSessionResult = runSyncSession(
+    transport = transport,
+    local = local,
+    secret = secret,
+    localAppliedVersion = 0,
+    export = { snapshot },
+    initiate = request != null,
+    onRequest = onRequest,
+    peerHello = peerHello,
+    onProgress = onProgress
+)
 
 /**
  * Message-oriented view of a [SyncTransport].
@@ -240,10 +317,22 @@ internal class FramedLink(private val transport: SyncTransport) {
 
     suspend fun send(message: SyncMessage) = sendRaw(SyncMessageCodec.write(message))
 
-    suspend fun sendRaw(text: String) {
-        text.encodeToByteArray()
-            .toChunks(maxFrameSize = transport.maxFrameSize)
-            .forEach { transport.write(it) }
+    /**
+     * Writes [text] in transport-sized chunks.
+     *
+     * [onProgress] receives how many chunks have left this device and how many the message was split
+     * into. It is only used for the snapshot payload: the control messages are a single chunk and
+     * would report a meaningless 100%.
+     */
+    suspend fun sendRaw(
+        text: String,
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null
+    ) {
+        val chunks = text.encodeToByteArray().toChunks(maxFrameSize = transport.maxFrameSize)
+        chunks.forEachIndexed { index, chunk ->
+            transport.write(chunk)
+            onProgress?.invoke(index + 1, chunks.size)
+        }
     }
 
     suspend fun read(timeoutMillis: Long = ChunkTimeoutMillis): SyncMessage =
@@ -256,12 +345,18 @@ internal class FramedLink(private val transport: SyncTransport) {
      * and a fixed deadline on the message would reject a transfer that is still making progress. A
      * silent gap, on the other hand, means the peer dropped the link, which used to leave the screen
      * on its progress state forever.
+     *
+     * [onProgress] receives the number of distinct chunks held and the total advertised by the
+     * sender, so the caller can show how much of the incoming payload has arrived.
      */
-    suspend fun readRaw(timeoutMillis: Long = ChunkTimeoutMillis): String {
+    suspend fun readRaw(
+        timeoutMillis: Long = ChunkTimeoutMillis,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null
+    ): String {
         while (true) {
             val chunk = withTimeoutOrNull(timeoutMillis) { transport.read() }
                 ?: throw SyncTransportException.Disconnected("the peer stopped sending data")
-            assembler.accept(chunk)?.let { return it.decodeToString() }
+            assembler.accept(chunk, onProgress)?.let { return it.decodeToString() }
         }
     }
 
@@ -300,8 +395,11 @@ internal class FramedLink(private val transport: SyncTransport) {
      * itself already succeeded, so the difference between "the peer sent nothing usable" and "the peer
      * sent something I cannot read" does not change what the user is told.
      */
-    suspend fun openSnapshot(secret: ByteArray): SyncSnapshot? =
-        runCatching { SyncPayloadCodec.open(secret, readRaw()) }.getOrNull()
+    suspend fun openSnapshot(
+        secret: ByteArray,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null
+    ): SyncSnapshot? =
+        runCatching { SyncPayloadCodec.open(secret, readRaw(onProgress = onProgress)) }.getOrNull()
 }
 
 /**

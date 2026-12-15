@@ -46,7 +46,11 @@ kotlin {
 
 android {
     namespace = "me.ilker.balance_tracker"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "me.ilker.balance_tracker"

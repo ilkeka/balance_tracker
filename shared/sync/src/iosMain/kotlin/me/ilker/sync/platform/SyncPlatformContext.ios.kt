@@ -6,10 +6,6 @@ import androidx.compose.runtime.LaunchedEffect
 @Composable
 actual fun BindSyncPlatformContext() = Unit
 
-/** iOS has no background sync service in this build, so there is no notification permission. */
-@Composable
-actual fun RequestBackgroundSyncNotificationPermission(enabled: Boolean) = Unit
-
 /** iOS has no Bluetooth link in this build, so there is nothing to enable. */
 @Composable
 actual fun RequestBluetoothEnabled(onResult: (enabled: Boolean) -> Unit) {

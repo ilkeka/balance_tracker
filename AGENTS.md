@@ -2,7 +2,7 @@
 
 ## Project
 
-Compose Multiplatform income/expense tracker. Targets: Android, Desktop (JVM), iOS, Web (Wasm/JS), with optional Ktor server for local development. Device-to-device sync is the default for sharing data across devices (no cloud account required).
+Compose Multiplatform income/expense tracker. Targets: Android, Desktop (JVM), iOS, Web (Wasm/JS), with optional Ktor server for local development. Device-to-device sync is manual: the user pairs two devices and starts a sync from the sync screen (no cloud account required).
 
 ## Build & Run
 

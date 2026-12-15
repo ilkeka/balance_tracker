@@ -7,22 +7,11 @@ import androidx.compose.runtime.Composable
  *
  * The Bluetooth transport needs a `Context` to open a GATT connection, but the common sync layer must
  * not reference one, and the transport interface is deliberately context-free. This is installed once
- * near the app root so automatic sync also works from home, where there is no sync screen to bind it.
- * Targets that need nothing implement this as a no-op.
+ * near the app root so the sync screen can open the radio. Targets that need nothing implement this
+ * as a no-op.
  */
 @Composable
 expect fun BindSyncPlatformContext()
-
-/**
- * Asks for the notification permission that the background sync service needs, when the platform has
- * one.
- *
- * [enabled] is true while a pairing exists and background sync is meant to run. The request is made
- * only when the permission is still missing, and only once per app process, so recomposition and
- * rotation do not repeat it. Platforms without runtime notification permissions do nothing.
- */
-@Composable
-expect fun RequestBackgroundSyncNotificationPermission(enabled: Boolean)
 
 /**
  * Opens the system prompt to turn Bluetooth on, reporting true when it ends up enabled.
@@ -48,8 +37,8 @@ internal expect fun RequestNearbyDevicePermissions(onResult: (granted: Boolean) 
 /**
  * Whether the nearby-device permissions are already held.
  *
- * Checked when home resumes or the sync screen opens, so a paired phone can start watching for its
- * peer without putting a permission prompt in front of a screen the user has not asked anything of
- * yet. Targets that need nothing report true.
+ * Checked when the sync screen opens, so a paired phone can start watching for its peer without
+ * putting a permission prompt in front of a screen the user has not asked anything of yet. Targets
+ * that need nothing report true.
  */
 internal expect fun hasNearbyDevicePermissions(): Boolean
