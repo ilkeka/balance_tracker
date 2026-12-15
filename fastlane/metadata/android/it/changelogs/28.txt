@@ -1,0 +1,3 @@
+- Nuova funzione di ricerca.
+- Mostra tutte le transazioni del mese nella home.
+- Migliora la sincronizzazione.

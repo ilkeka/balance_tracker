@@ -1,0 +1,3 @@
+- Introduce search functionality.
+- Show all the transactions of the month in home.
+- Improve sync.
