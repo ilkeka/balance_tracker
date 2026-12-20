@@ -2,7 +2,6 @@ package me.ilker.transaction.edit.views
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +25,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -78,6 +76,7 @@ import me.ilker.balance_tracker.resources.transaction_type
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sdk.availableCategories
+import me.ilker.balance_tracker.sdk.distinctCustomCategories
 import me.ilker.balance_tracker.sdk.getLocalDate
 import me.ilker.balance_tracker.sdk.getValueForComposableUI
 import me.ilker.balance_tracker.sdk.withFallbackFor
@@ -85,6 +84,8 @@ import me.ilker.core.extensions.round
 import me.ilker.core.extensions.toHumanReadableValue
 import me.ilker.transaction.common.CardPadding
 import me.ilker.transaction.common.CardSpacing
+import me.ilker.transaction.common.CategoryChips
+import me.ilker.transaction.common.CustomCategoryDialog
 import me.ilker.transaction.common.FormCard
 import me.ilker.transaction.common.FormLabel
 import me.ilker.transaction.common.ScreenPadding
@@ -120,6 +121,7 @@ internal fun EditTransactionLoadedView(
     val descriptionState = rememberTextFieldState(state.transaction.description.orEmpty())
     var expandDate by remember { mutableStateOf(false) }
     var expandCategory by remember { mutableStateOf(false) }
+    var showCustomCategoryDialog by remember { mutableStateOf(false) }
     var currentSelectedDateMillis by rememberSaveable(state.transaction.dateTime) {
         val dateTime = LocalDateTime(
             date = state.transaction.getLocalDate(),
@@ -128,6 +130,11 @@ internal fun EditTransactionLoadedView(
         mutableStateOf(dateTime.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds())
     }
     val datePickerState = rememberDatePickerState(initialSelectedDateMillis = currentSelectedDateMillis)
+
+    val selectableCustomCategories = (state.customCategories + listOfNotNull(categoryState.value as? TransactionCategory.Custom))
+        .distinctCustomCategories()
+    val availableCategories: List<TransactionCategory> =
+        typeState.value.availableCategories() + selectableCustomCategories
 
     val selectedDateText = remember(currentSelectedDateMillis) {
         with(
@@ -358,22 +365,15 @@ internal fun EditTransactionLoadedView(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
 
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            typeState.value.availableCategories().forEach { category ->
-                                FilterChip(
-                                    selected = categoryState.value == category,
-                                    onClick = {
-                                        categoryState.value = category
-                                        expandCategory = false
-                                    },
-                                    label = { Text(category.getValueForComposableUI()) }
-                                )
-                            }
-                        }
+                        CategoryChips(
+                            categories = availableCategories,
+                            selectedCategory = categoryState.value,
+                            onCategorySelected = { category ->
+                                categoryState.value = category
+                                expandCategory = false
+                            },
+                            onCustomCategoryClick = { showCustomCategoryDialog = true }
+                        )
                     }
                 }
             }
@@ -398,5 +398,17 @@ internal fun EditTransactionLoadedView(
                 }
             }
         }
+    }
+
+    if (showCustomCategoryDialog) {
+        CustomCategoryDialog(
+            existingCategories = TransactionCategory.Predefined.entries + selectableCustomCategories,
+            onConfirm = { customCategory ->
+                categoryState.value = customCategory
+                showCustomCategoryDialog = false
+                expandCategory = false
+            },
+            onDismiss = { showCustomCategoryDialog = false }
+        )
     }
 }

@@ -86,4 +86,67 @@ class TransactionCategoryTest {
         assertEquals(TransactionCategory.Predefined.Utility, TransactionCategory.fromValue("utilities"))
         assertEquals(TransactionCategory.Custom("garden"), TransactionCategory.fromValue("garden"))
     }
+
+    @Test
+    fun customCategoryFromNameTrimsAndAcceptsNewName() {
+        assertEquals(
+            TransactionCategory.Custom("Garden"),
+            TransactionCategory.customFromName(name = "  Garden  ")
+        )
+    }
+
+    @Test
+    fun customCategoryFromNameRejectsBlankNames() {
+        assertEquals(null, TransactionCategory.customFromName(name = ""))
+        assertEquals(null, TransactionCategory.customFromName(name = "   "))
+    }
+
+    @Test
+    fun customCategoryFromNameRejectsPredefinedCategories() {
+        assertEquals(null, TransactionCategory.customFromName(name = "Grocery"))
+        assertEquals(null, TransactionCategory.customFromName(name = "grocery"))
+        assertEquals(null, TransactionCategory.customFromName(name = "rent_mortgage"))
+        assertEquals(null, TransactionCategory.customFromName(name = "other"))
+        assertEquals(
+            null,
+            TransactionCategory.customFromName(
+                name = "Spesa",
+                unavailableNames = listOf("Spesa")
+            )
+        )
+    }
+
+    @Test
+    fun customCategoryFromNameRejectsRemovedCategoryValues() {
+        assertEquals(null, TransactionCategory.customFromName(name = "children"))
+        assertEquals(null, TransactionCategory.customFromName(name = "Debt"))
+    }
+
+    @Test
+    fun customCategoryFromNameRejectsExistingCustomCategories() {
+        val existing = listOf(TransactionCategory.Custom("Garden"))
+
+        assertEquals(null, TransactionCategory.customFromName(name = "Garden", existingCategories = existing))
+        assertEquals(null, TransactionCategory.customFromName(name = " garden ", existingCategories = existing))
+        assertEquals(
+            TransactionCategory.Custom("Gardening"),
+            TransactionCategory.customFromName(name = "Gardening", existingCategories = existing)
+        )
+    }
+
+    @Test
+    fun distinctCustomCategoriesKeepsOnlyUniqueNonBlankCustomValuesSorted() {
+        val categories = listOf(
+            TransactionCategory.Predefined.Grocery,
+            TransactionCategory.Custom("garden"),
+            TransactionCategory.Custom(" Books "),
+            TransactionCategory.Custom("Garden"),
+            TransactionCategory.Custom("   ")
+        )
+
+        assertEquals(
+            listOf(TransactionCategory.Custom("Books"), TransactionCategory.Custom("garden")),
+            categories.distinctCustomCategories()
+        )
+    }
 }

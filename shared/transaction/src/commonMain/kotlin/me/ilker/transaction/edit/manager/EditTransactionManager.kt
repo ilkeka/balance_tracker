@@ -13,6 +13,7 @@ import me.ilker.balance_tracker.resources.edit_transaction_success_feedback
 import me.ilker.balance_tracker.sdk.BalanceTrackerSDK
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
+import me.ilker.balance_tracker.sdk.distinctCustomCategories
 import me.ilker.core.Manager
 import me.ilker.transaction.edit.EditTransactionIntent
 import me.ilker.transaction.edit.EditTransactionSideEffect
@@ -27,15 +28,22 @@ class EditTransactionManager(
 ): Manager<EditTransactionState, EditTransactionIntent, EditTransactionSideEffect>() {
     init {
         scope.launch {
-            sdk
-                .getTransactionById(id = id)
-                ?.let { transactionDomainModel ->
-                    managerState.update {
+            val transaction = sdk.getTransactionById(id = id) ?: return@launch
+            sdk.transactions.collect { transactions ->
+                val customCategories = transactions
+                    .map { transactionItem -> transactionItem.category }
+                    .distinctCustomCategories()
+                managerState.update { state ->
+                    if (state is EditTransactionState.TransactionLoadedState) {
+                        state.copy(customCategories = customCategories)
+                    } else {
                         EditTransactionState.TransactionLoadedState(
-                            transaction = transactionDomainModel
+                            transaction = transaction,
+                            customCategories = customCategories
                         )
                     }
                 }
+            }
         }
     }
 

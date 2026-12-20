@@ -74,8 +74,60 @@ sealed interface TransactionCategory {
             if (value in RemovedValues) return Predefined.Other
             return Predefined.entries.find { it.value == value } ?: Custom(value)
         }
+
+        /**
+         * Builds a new custom category from user input, or returns null when [name] cannot be used.
+         *
+         * A name is rejected when it is blank, matches a predefined category (by persisted value,
+         * enum name, or one of the localized [unavailableNames]), reuses a removed category value, or
+         * duplicates a category already present in [existingCategories]. Comparison is trimmed and
+         * case-insensitive so ["Garden", "garden"] cannot create two visually identical chips.
+         */
+        fun customFromName(
+            name: String,
+            existingCategories: Collection<TransactionCategory> = emptyList(),
+            unavailableNames: Collection<String> = emptyList()
+        ): Custom? {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return null
+
+            val matchesRemoved = RemovedValues.any { value -> value.equals(trimmed, ignoreCase = true) }
+            if (matchesRemoved) return null
+
+            val matchesPredefined = Predefined.entries.any { category ->
+                category.value.equals(trimmed, ignoreCase = true) ||
+                    category.name.equals(trimmed, ignoreCase = true)
+            }
+            if (matchesPredefined) return null
+
+            val matchesUnavailableName = unavailableNames.any { label ->
+                label.trim().equals(trimmed, ignoreCase = true)
+            }
+            if (matchesUnavailableName) return null
+
+            val matchesExistingCustom = existingCategories.any { category ->
+                when (category) {
+                    is Predefined -> false
+                    is Custom -> category.value.trim().equals(trimmed, ignoreCase = true)
+                }
+            }
+            if (matchesExistingCustom) return null
+
+            return Custom(trimmed)
+        }
     }
 }
+
+/** Distinct non-blank custom categories, sorted for stable chip ordering. */
+fun Iterable<TransactionCategory>.distinctCustomCategories(): List<TransactionCategory.Custom> = this
+    .mapNotNull { category -> category as? TransactionCategory.Custom }
+    .mapNotNull { category ->
+        category.value.trim()
+            .takeIf { value -> value.isNotEmpty() }
+            ?.let { value -> TransactionCategory.Custom(value) }
+    }
+    .distinctBy { category -> category.value.lowercase() }
+    .sortedBy { category -> category.value.lowercase() }
 
 @Composable
 fun TransactionCategory.getValueForComposableUI() = when (this) {

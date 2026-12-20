@@ -1,0 +1,1 @@
+- Fix edge-to-edge display on Android 15 and later.
