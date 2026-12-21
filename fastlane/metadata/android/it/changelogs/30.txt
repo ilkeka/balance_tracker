@@ -1,0 +1,1 @@
+- Crea categorie di transazione personalizzate durante l'aggiunta o la modifica di una transazione.

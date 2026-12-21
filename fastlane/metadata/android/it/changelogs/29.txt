@@ -1,0 +1,1 @@
+- Corretta la visualizzazione edge-to-edge su Android 15 e versioni successive.

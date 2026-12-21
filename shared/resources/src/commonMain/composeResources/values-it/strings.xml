@@ -18,6 +18,9 @@
     <string name="budget_used_of">Budget: %1$s di %2$s</string>
     <string name="category">Categoria</string>
     <string name="category_bill">Bolletta</string>
+    <string name="category_custom">Categoria personalizzata</string>
+    <string name="category_custom_exists">Questa categoria esiste già</string>
+    <string name="category_custom_title">Nuova categoria personalizzata</string>
     <string name="category_dining">Ristorante</string>
     <string name="category_education">Istruzione</string>
     <string name="category_entertainment">Intrattenimento</string>
@@ -26,6 +29,7 @@
     <string name="category_grocery">Spesa</string>
     <string name="category_health">Salute</string>
     <string name="category_insurance">Assicurazione</string>
+    <string name="category_name">Nome categoria</string>
     <string name="category_other">Altro</string>
     <string name="category_personal_care">Cura personale</string>
     <string name="category_pet">Animale domestico</string>
@@ -44,6 +48,7 @@
     <string name="comparison_no_change">Nessuna variazione</string>
     <string name="comparison_no_previous_data">Nessuna transazione il mese scorso</string>
     <string name="comparison_title">Rispetto a %1$s</string>
+    <string name="create">Crea</string>
     <string name="data_export_button">Esporta CSV</string>
     <string name="data_export_description">Salva tutte le transazioni in un file CSV che puoi aprire in un foglio di calcolo.</string>
     <string name="data_export_empty">Non ci sono ancora transazioni da esportare.</string>
