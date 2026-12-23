@@ -3,10 +3,12 @@ package me.ilker.sync.protocol
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import me.ilker.balance_tracker.sdk.RecurringFrequency
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sync.SyncSnapshot
 import me.ilker.balance_tracker.sync.SyncedBudget
+import me.ilker.balance_tracker.sync.SyncedRecurringTransaction
 import me.ilker.balance_tracker.sync.SyncedTransaction
 import me.ilker.sync.transport.SyncTransport
 import kotlin.test.Test
@@ -185,6 +187,40 @@ class SyncPayloadCodecTest {
 
         assertEquals(snapshotB, SyncPayloadCodec.open(secret, receivedByA))
         assertEquals(snapshotA, SyncPayloadCodec.open(secret, receivedByB))
+    }
+
+    @Test
+    fun recurringRulesRoundTripAndAreSigned() = runTestCompat {
+        val secret = randomBytes(32)
+        val rule = SyncedRecurringTransaction(
+            syncId = "rule-1",
+            amount = 850.0,
+            type = TransactionType.Expense,
+            category = TransactionCategory.Predefined.RentMortgage,
+            description = "Rent",
+            frequency = RecurringFrequency.Monthly,
+            startDate = "31/01/2026",
+            endDate = null,
+            isPaused = false,
+            version = 4,
+            originId = "device-a",
+            isDeleted = false
+        )
+        val snapshot = SyncSnapshot(
+            deviceId = "device-a",
+            transactions = emptyList(),
+            recurring = listOf(rule)
+        )
+
+        val sealed = SyncPayloadCodec.seal(secret, snapshot)
+        val opened = SyncPayloadCodec.open(secret, sealed)
+
+        assertContentEquals(snapshot.recurring, opened.recurring)
+
+        val tampered = sealed.replace("\"amount\":850.0", "\"amount\":1.0")
+        assertFailsWith<SyncProtocolException.Unauthenticated> {
+            SyncPayloadCodec.open(secret, tampered)
+        }
     }
 }
 

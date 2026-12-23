@@ -26,8 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -93,6 +91,7 @@ import me.ilker.transaction.common.FormCard
 import me.ilker.transaction.common.FormLabel
 import me.ilker.transaction.common.ScreenPadding
 import me.ilker.transaction.common.SelectRow
+import me.ilker.transaction.common.TransactionDatePicker
 import me.ilker.transaction.common.TransactionTopBar
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
@@ -324,14 +323,9 @@ internal fun AddTransactionInitialView(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
 
-                        DatePicker(
+                        TransactionDatePicker(
                             modifier = Modifier.fillMaxWidth(),
-                            state = datePickerState,
-                            showModeToggle = false,
-                            title = null,
-                            colors = DatePickerDefaults.colors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
+                            state = datePickerState
                         )
                     }
                 }

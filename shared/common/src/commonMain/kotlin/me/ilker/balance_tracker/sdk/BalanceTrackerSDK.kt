@@ -1,6 +1,7 @@
 package me.ilker.balance_tracker.sdk
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import me.ilker.balance_tracker.sync.LinkedDevice
 import me.ilker.balance_tracker.sync.SyncImportResult
@@ -11,6 +12,32 @@ interface BalanceTrackerSDK {
 
     /** The overall spending limit for each month that has one. */
     val budgets: Flow<List<BudgetDomainModel>>
+
+    /** Recurring-transaction rules that have not been deleted, including rules received from peers. */
+    val recurringTransactions: Flow<List<RecurringTransactionDomainModel>>
+
+    @Throws(Exception::class)
+    suspend fun addRecurringTransaction(
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ): Long
+
+    /** Pauses or resumes a rule owned by this device. Returns the number of rows changed. */
+    suspend fun setRecurringTransactionPaused(id: Long, paused: Boolean): Long
+
+    /** Soft-deletes a rule owned by this device. Returns the number of rows changed. */
+    suspend fun deleteRecurringTransaction(id: Long): Long
+
+    /**
+     * Materializes every due occurrence of this device's active rules into ordinary transactions,
+     * returning how many were added.
+     */
+    suspend fun materializeRecurringTransactions(): Int
 
     /** Stable id for this installation, used as the merge tiebreak and to identify a peer. */
     suspend fun deviceId(): String

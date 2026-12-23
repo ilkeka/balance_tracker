@@ -14,11 +14,21 @@ import me.ilker.balance_tracker.sdk.TransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sdk.getLocalDate
 import me.ilker.core.Manager
+import me.ilker.core.ManagerLifecycleEvent
 import me.ilker.core.extensions.round
 
 class HomeManager(
-    sdk: BalanceTrackerSDK
+    private val sdk: BalanceTrackerSDK
 ) : Manager<HomeState, HomeIntent, HomeSideEffect>() {
+    override fun onLifecycleEvent(event: ManagerLifecycleEvent) {
+        if (event != ManagerLifecycleEvent.Resumed) return
+        // Also covers a session left open across midnight: due occurrences are materialized whenever
+        // the user comes back to Home, not only when the app process starts.
+        scope.launch {
+            runCatching { sdk.materializeRecurringTransactions() }
+        }
+    }
+
     override fun sendIntent(intent: HomeIntent) {
         when (intent) {
             is HomeIntent.SetSelectedYearMonth -> handleSetSelectedYearMonth(intent.yearMonth)

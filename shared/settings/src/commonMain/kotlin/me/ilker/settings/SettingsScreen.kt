@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AlertDialog
@@ -50,7 +51,9 @@ import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.back
 import me.ilker.balance_tracker.resources.close
 import me.ilker.balance_tracker.resources.data_title
+import me.ilker.balance_tracker.resources.recurring_title
 import me.ilker.balance_tracker.resources.settings_data_description
+import me.ilker.balance_tracker.resources.settings_recurring_description
 import me.ilker.balance_tracker.resources.settings_sync_description
 import me.ilker.balance_tracker.resources.settings_title
 import me.ilker.balance_tracker.resources.sync_devices
@@ -68,6 +71,7 @@ import org.jetbrains.compose.resources.stringResource
 fun SettingsScreen(
     themePreference: ThemePreference,
     onThemePreferenceChange: (ThemePreference) -> Unit,
+    onRecurring: () -> Unit,
     onSync: () -> Unit,
     onData: () -> Unit,
     onBack: () -> Unit
@@ -96,6 +100,15 @@ fun SettingsScreen(
                     title = stringResource(Res.string.theme_title),
                     description = stringResource(themePreference.labelRes),
                     onClick = { showThemeDialog = true }
+                )
+            }
+
+            item {
+                SettingsEntry(
+                    icon = Icons.Rounded.EventRepeat,
+                    title = stringResource(Res.string.recurring_title),
+                    description = stringResource(Res.string.settings_recurring_description),
+                    onClick = onRecurring
                 )
             }
 

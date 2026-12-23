@@ -67,6 +67,17 @@ import me.ilker.transaction.edit.EditTransactionScreen
 import me.ilker.transaction.edit.EditTransactionSideEffect
 import me.ilker.transaction.edit.EditTransactionState
 import me.ilker.transaction.edit.manager.EditTransactionManager
+import me.ilker.transaction.recurring.AddRecurringIntent
+import me.ilker.transaction.recurring.AddRecurringScreen
+import me.ilker.transaction.recurring.AddRecurringSideEffect
+import me.ilker.transaction.recurring.AddRecurringState
+import me.ilker.transaction.recurring.RecurringTransactionsIntent
+import me.ilker.transaction.recurring.RecurringTransactionsScreen
+import me.ilker.transaction.recurring.RecurringTransactionsState
+import me.ilker.transaction.recurring.manager.AddRecurringManager
+import me.ilker.transaction.recurring.manager.RecurringTransactionsManager
+import me.ilker.transaction.recurring.navigation.AddRecurringTransaction
+import me.ilker.transaction.recurring.navigation.RecurringTransactions
 import me.ilker.transaction.search.SearchIntent
 import me.ilker.transaction.search.SearchManager
 import me.ilker.transaction.search.SearchScreen
@@ -160,6 +171,60 @@ fun CommonApp() {
                         },
                         onSync = { navController.navigate(Sync) },
                         onData = { navController.navigate(DataTransfer) },
+                        onRecurring = { navController.navigate(RecurringTransactions) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<RecurringTransactions> { navBackStackEntry ->
+                    val manager = rememberManager(
+                        entry = navBackStackEntry,
+                        store = managerStore
+                    ) {
+                        RecurringTransactionsManager(sdk = sdk)
+                    }
+                    val state: State<RecurringTransactionsState> =
+                        manager.state.collectAsStateWithLifecycle()
+
+                    RecurringTransactionsScreen(
+                        state = state,
+                        onAdd = { navController.navigate(AddRecurringTransaction) },
+                        onSetPaused = { id, paused ->
+                            manager.sendIntent(RecurringTransactionsIntent.SetPaused(id = id, paused = paused))
+                        },
+                        onDelete = { id ->
+                            manager.sendIntent(RecurringTransactionsIntent.Delete(id = id))
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<AddRecurringTransaction> { navBackStackEntry ->
+                    val manager = rememberManager(
+                        entry = navBackStackEntry,
+                        store = managerStore
+                    ) {
+                        AddRecurringManager(sdk = sdk)
+                    }
+                    val state: State<AddRecurringState> = manager.state.collectAsStateWithLifecycle()
+                    val sideEffects: Flow<AddRecurringSideEffect> = manager.sideEffect.receiveAsFlow()
+
+                    AddRecurringScreen(
+                        state = state,
+                        sideEffects = sideEffects,
+                        onAdd = { amount, type, category, description, frequency, startDate, endDate ->
+                            manager.sendIntent(
+                                AddRecurringIntent.Add(
+                                    amount = amount,
+                                    type = type,
+                                    category = category,
+                                    description = description,
+                                    frequency = frequency,
+                                    startDate = startDate,
+                                    endDate = endDate
+                                )
+                            )
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }

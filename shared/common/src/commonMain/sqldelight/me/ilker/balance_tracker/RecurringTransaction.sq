@@ -1,0 +1,72 @@
+import me.ilker.balance_tracker.sdk.RecurringFrequency;
+import me.ilker.balance_tracker.sdk.TransactionCategory;
+import me.ilker.balance_tracker.sdk.TransactionType;
+
+CREATE TABLE RecurringTransaction (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    amount REAL NOT NULL,
+    type TEXT AS TransactionType NOT NULL,
+    category TEXT AS TransactionCategory NOT NULL,
+    description TEXT,
+    frequency TEXT AS RecurringFrequency NOT NULL,
+    startDate TEXT NOT NULL,
+    endDate TEXT,
+    isPaused INTEGER NOT NULL DEFAULT 0,
+    syncId TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    originId TEXT NOT NULL,
+    isDeleted INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX idx_recurring_sync_id ON RecurringTransaction(syncId);
+
+getRecurringTransactions:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId
+FROM RecurringTransaction
+WHERE isDeleted = 0;
+
+getRecurringTransactionById:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId
+FROM RecurringTransaction
+WHERE id = ? AND isDeleted = 0;
+
+getActiveAuthoredRecurringTransactions:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, syncId, originId
+FROM RecurringTransaction
+WHERE isDeleted = 0 AND isPaused = 0 AND originId = :originId;
+
+insertRecurringTransaction:
+INSERT INTO RecurringTransaction(amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setRecurringPaused:
+UPDATE RecurringTransaction
+SET isPaused = :isPaused, version = :version
+WHERE id = :id AND originId = :originId AND isDeleted = 0;
+
+softDeleteRecurringTransaction:
+UPDATE RecurringTransaction
+SET isDeleted = 1, version = :version
+WHERE id = :id AND originId = :originId;
+
+getRecurringBySyncId:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+FROM RecurringTransaction
+WHERE syncId = ?;
+
+getAllSyncedRecurringTransactions:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+FROM RecurringTransaction;
+
+getSyncedRecurringTransactionsSince:
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+FROM RecurringTransaction
+WHERE originId = :originId
+  AND (:sinceVersion = 0 OR version > :sinceVersion);
+
+updateSyncedRecurringTransaction:
+UPDATE RecurringTransaction
+SET amount = :amount, type = :type, category = :category, description = :description,
+    frequency = :frequency, startDate = :startDate, endDate = :endDate, isPaused = :isPaused,
+    version = :version, originId = :originId, isDeleted = :isDeleted
+WHERE syncId = :syncId;

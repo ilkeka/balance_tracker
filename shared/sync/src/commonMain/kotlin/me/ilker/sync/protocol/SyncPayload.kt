@@ -3,8 +3,12 @@ package me.ilker.sync.protocol
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import me.ilker.balance_tracker.sdk.RecurringFrequency
+import me.ilker.balance_tracker.sdk.TransactionCategory
+import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sync.SyncSnapshot
 import me.ilker.balance_tracker.sync.SyncedBudget
+import me.ilker.balance_tracker.sync.SyncedRecurringTransaction
 
 internal sealed class SyncProtocolException(message: String) : Exception(message) {
     /**
@@ -61,16 +65,18 @@ internal data class SealedSyncPayload(
     val deviceId: String,
     val signature: String,
     val transactions: List<SyncedTransactionDto>,
-    val budgets: List<SyncedBudgetDto>
+    val budgets: List<SyncedBudgetDto>,
+    val recurring: List<SyncedRecurringTransactionDto>
 )
 
 private val TransactionListSerializer = ListSerializer(SyncedTransactionDto.serializer())
 private val BudgetListSerializer = ListSerializer(SyncedBudgetDto.serializer())
+private val RecurringListSerializer = ListSerializer(SyncedRecurringTransactionDto.serializer())
 
 internal object SyncPayloadCodec {
     /** Bumped when the sealed payload gains fields, so older builds fail loudly instead of silently
      * dropping the new data. */
-    const val Version: Int = 2
+    const val Version: Int = 3
 
     private val json = Json {
         encodeDefaults = true
@@ -86,10 +92,12 @@ internal object SyncPayloadCodec {
                 secret = secret,
                 deviceId = snapshot.deviceId,
                 transactions = snapshot.transactions.map { it.toDto() },
-                budgets = snapshot.budgets.map { it.toDto() }
+                budgets = snapshot.budgets.map { it.toDto() },
+                recurring = snapshot.recurring.map { it.toDto() }
             ),
             transactions = snapshot.transactions.map { it.toDto() },
-            budgets = snapshot.budgets.map { it.toDto() }
+            budgets = snapshot.budgets.map { it.toDto() },
+            recurring = snapshot.recurring.map { it.toDto() }
         )
     )
 
@@ -102,7 +110,8 @@ internal object SyncPayloadCodec {
             secret = secret,
             deviceId = payload.deviceId,
             transactions = payload.transactions,
-            budgets = payload.budgets
+            budgets = payload.budgets,
+            recurring = payload.recurring
         )
         if (!constantTimeEquals(expected.encodeToByteArray(), payload.signature.encodeToByteArray())) {
             throw SyncProtocolException.Unauthenticated
@@ -111,7 +120,8 @@ internal object SyncPayloadCodec {
         return SyncSnapshot(
             deviceId = payload.deviceId,
             transactions = payload.transactions.map { it.toSynced() },
-            budgets = payload.budgets.map { it.toSynced() }
+            budgets = payload.budgets.map { it.toSynced() },
+            recurring = payload.recurring.map { it.toSynced() }
         )
     }
 
@@ -123,7 +133,8 @@ internal object SyncPayloadCodec {
         secret: ByteArray,
         deviceId: String,
         transactions: List<SyncedTransactionDto>,
-        budgets: List<SyncedBudgetDto>
+        budgets: List<SyncedBudgetDto>,
+        recurring: List<SyncedRecurringTransactionDto>
     ): String =
         hmacSha256(
             key = secret,
@@ -132,7 +143,9 @@ internal object SyncPayloadCodec {
                 byteArrayOf(0) +
                 json.encodeToString(TransactionListSerializer, transactions).encodeToByteArray() +
                 byteArrayOf(0) +
-                json.encodeToString(BudgetListSerializer, budgets).encodeToByteArray()
+                json.encodeToString(BudgetListSerializer, budgets).encodeToByteArray() +
+                byteArrayOf(0) +
+                json.encodeToString(RecurringListSerializer, recurring).encodeToByteArray()
         ).toHex()
 }
 
@@ -156,4 +169,50 @@ internal fun SyncedBudgetDto.toSynced() = SyncedBudget(
     amount = amount,
     version = version,
     originId = originId
+)
+
+@Serializable
+internal data class SyncedRecurringTransactionDto(
+    val syncId: String,
+    val amount: Double,
+    val type: String,
+    val category: String,
+    val description: String?,
+    val frequency: String,
+    val startDate: String,
+    val endDate: String?,
+    val isPaused: Boolean,
+    val version: Long,
+    val originId: String,
+    val isDeleted: Boolean
+)
+
+internal fun SyncedRecurringTransaction.toDto() = SyncedRecurringTransactionDto(
+    syncId = syncId,
+    amount = amount,
+    type = type.name,
+    category = category.value,
+    description = description,
+    frequency = frequency.name,
+    startDate = startDate,
+    endDate = endDate,
+    isPaused = isPaused,
+    version = version,
+    originId = originId,
+    isDeleted = isDeleted
+)
+
+internal fun SyncedRecurringTransactionDto.toSynced() = SyncedRecurringTransaction(
+    syncId = syncId,
+    amount = amount,
+    type = runCatching { TransactionType.valueOf(type) }.getOrDefault(TransactionType.Expense),
+    category = TransactionCategory.fromValue(category),
+    description = description,
+    frequency = runCatching { RecurringFrequency.valueOf(frequency) }.getOrDefault(RecurringFrequency.Monthly),
+    startDate = startDate,
+    endDate = endDate,
+    isPaused = isPaused,
+    version = version,
+    originId = originId,
+    isDeleted = isDeleted
 )

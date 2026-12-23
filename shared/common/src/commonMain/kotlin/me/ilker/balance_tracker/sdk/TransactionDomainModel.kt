@@ -1,6 +1,7 @@
 package me.ilker.balance_tracker.sdk
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlinx.datetime.format.char
 
 data class TransactionDomainModel(
@@ -14,13 +15,21 @@ data class TransactionDomainModel(
     val originId: String
 )
 
-fun TransactionDomainModel.getLocalDate() = LocalDate.parse(
-    input = dateTime,
-    format = LocalDate.Format {
-        day()
-        char('/')
-        monthNumber()
-        char('/')
-        year()
-    }
+private val DayMonthYearFormat = LocalDate.Format {
+    day()
+    char('/')
+    monthNumber()
+    char('/')
+    year()
+}
+
+/** Formats a date the way transactions persist it: `dd/MM/yyyy`. */
+fun LocalDate.toDayMonthYearString(): String = format(DayMonthYearFormat)
+
+/** Parses a persisted `dd/MM/yyyy` date. */
+fun String.parseDayMonthYear(): LocalDate = LocalDate.parse(
+    input = this,
+    format = DayMonthYearFormat
 )
+
+fun TransactionDomainModel.getLocalDate() = dateTime.parseDayMonthYear()

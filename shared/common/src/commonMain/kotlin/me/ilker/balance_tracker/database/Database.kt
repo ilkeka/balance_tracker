@@ -3,24 +3,36 @@ package me.ilker.balance_tracker.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import app.cash.sqldelight.db.SqlDriver
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.toLocalDateTime
 import me.ilker.balance_tracker.Database
 import me.ilker.balance_tracker.Pairing
+import me.ilker.balance_tracker.RecurringTransaction
 import me.ilker.balance_tracker.Transactions
 import me.ilker.balance_tracker.sdk.BudgetDomainModel
+import me.ilker.balance_tracker.sdk.DefaultOccurrenceLimit
 import me.ilker.balance_tracker.sdk.ImportTransactionsResult
 import me.ilker.balance_tracker.sdk.NewTransaction
+import me.ilker.balance_tracker.sdk.RecurringFrequency
+import me.ilker.balance_tracker.sdk.RecurringTransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionType
+import me.ilker.balance_tracker.sdk.occurrencesUntil
+import me.ilker.balance_tracker.sdk.parseDayMonthYear
+import me.ilker.balance_tracker.sdk.toDayMonthYearString
 import me.ilker.balance_tracker.sync.LinkedDevice
 import me.ilker.balance_tracker.sync.MergeStats
 import me.ilker.balance_tracker.sync.SyncImportResult
 import me.ilker.balance_tracker.sync.SyncSnapshot
 import me.ilker.balance_tracker.sync.SyncedBudget
+import me.ilker.balance_tracker.sync.SyncedRecurringTransaction
 import me.ilker.balance_tracker.sync.SyncedTransaction
 import me.ilker.balance_tracker.sync.SyncedTransactionComparator
 import me.ilker.balance_tracker.sync.generateSyncId
+import kotlin.time.Clock
 
 /**
  * What a snapshot is for.
@@ -35,23 +47,30 @@ internal enum class SnapshotMode {
 }
 
 internal class DB(driver: SqlDriver) {
+    private val categoryAdapter = object : ColumnAdapter<TransactionCategory, String> {
+        override fun decode(databaseValue: String): TransactionCategory =
+            TransactionCategory.fromValue(databaseValue)
+
+        override fun encode(value: TransactionCategory): String = value.value
+    }
+
     private val database = Database(
         driver = driver,
         TransactionsAdapter = Transactions.Adapter(
             typeAdapter = EnumColumnAdapter(),
-            categoryAdapter = object : ColumnAdapter<TransactionCategory, String> {
-                override fun decode(databaseValue: String): TransactionCategory =
-                    TransactionCategory.fromValue(databaseValue)
-
-                override fun encode(value: TransactionCategory): String = value.value
-
-            }
+            categoryAdapter = categoryAdapter
+        ),
+        RecurringTransactionAdapter = RecurringTransaction.Adapter(
+            typeAdapter = EnumColumnAdapter(),
+            categoryAdapter = categoryAdapter,
+            frequencyAdapter = EnumColumnAdapter()
         )
     )
     private val transactionQueries = database.transactionQueries
     private val budgetQueries = database.budgetQueries
     private val deviceQueries = database.deviceQueries
     private val pairingQueries = database.pairingQueries
+    private val recurringQueries = database.recurringTransactionQueries
     private var cachedDeviceId: String? = null
 
     /**
@@ -152,6 +171,131 @@ internal class DB(driver: SqlDriver) {
                 amount = amount
             )
         }
+
+    internal fun getRecurringTransactions() = recurringQueries
+        .getRecurringTransactions(mapper = ::toRecurringDomainModel)
+
+    internal fun getRecurringTransactionById(id: Long) = recurringQueries
+        .getRecurringTransactionById(id = id, mapper = ::toRecurringDomainModel)
+
+    internal suspend fun addRecurringTransaction(
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ): Long = database.transactionWithResult {
+        recurringQueries.insertRecurringTransaction(
+            amount = amount,
+            type = type,
+            category = category,
+            description = description,
+            frequency = frequency,
+            startDate = startDate.toDayMonthYearString(),
+            endDate = endDate?.toDayMonthYearString(),
+            isPaused = 0,
+            syncId = generateSyncId(),
+            version = nextVersion(),
+            originId = ensureDeviceId(),
+            isDeleted = 0
+        )
+    }
+
+    internal suspend fun setRecurringTransactionPaused(id: Long, paused: Boolean): Long =
+        database.transactionWithResult {
+            recurringQueries.setRecurringPaused(
+                isPaused = if (paused) 1 else 0,
+                version = nextVersion(),
+                id = id,
+                originId = ensureDeviceId()
+            )
+        }
+
+    internal suspend fun deleteRecurringTransaction(id: Long): Long = database.transactionWithResult {
+        recurringQueries.softDeleteRecurringTransaction(
+            id = id,
+            version = nextVersion(),
+            originId = ensureDeviceId()
+        )
+    }
+
+    /**
+     * Adds one ordinary transaction for every occurrence that is due on or before [today].
+     *
+     * Only rules authored by this device produce rows: the authoring device is the single writer,
+     * and its generated transactions then flow to paired devices as normal authored rows. The
+     * occurrence's sync id is derived from the rule's sync id and the occurrence date, and a
+     * soft-deleted occurrence still occupies that id, so deleting a generated entry does not make
+     * the next pass add it again.
+     */
+    internal suspend fun materializeRecurringTransactions(
+        today: LocalDate = currentLocalDate()
+    ): Int = database.transactionWithResult {
+        val originId = ensureDeviceId()
+        val rules = recurringQueries.getActiveAuthoredRecurringTransactions(
+            originId = originId
+        ) { id, amount, type, category, description, frequency, startDate, endDate, syncId, ruleOriginId ->
+            RecurringRuleToMaterialize(
+                syncId = syncId,
+                rule = RecurringTransactionDomainModel(
+                    id = id,
+                    amount = amount,
+                    type = type,
+                    category = category,
+                    description = description,
+                    frequency = frequency,
+                    startDate = startDate.parseDayMonthYear(),
+                    endDate = endDate?.parseDayMonthYear(),
+                    isPaused = false,
+                    originId = ruleOriginId
+                )
+            )
+        }.executeAsList()
+
+        var generated = 0
+        rules.forEach { entry ->
+            var startIndex = 0
+            while (true) {
+                val occurrences = entry.rule.occurrencesUntil(
+                    until = today,
+                    startIndex = startIndex,
+                    limit = DefaultOccurrenceLimit
+                )
+                if (occurrences.isEmpty()) break
+
+                occurrences.forEach { occurrence ->
+                    val occurrenceSyncId = recurringOccurrenceSyncId(
+                        ruleSyncId = entry.syncId,
+                        date = occurrence
+                    )
+                    val alreadyExists = transactionQueries
+                        .getTransactionBySyncId(syncId = occurrenceSyncId)
+                        .executeAsOneOrNull() != null
+
+                    if (!alreadyExists) {
+                        transactionQueries.insertTransaction(
+                            amount = entry.rule.amount,
+                            dateTime = occurrence.toDayMonthYearString(),
+                            type = entry.rule.type,
+                            category = entry.rule.category,
+                            description = entry.rule.description,
+                            syncId = occurrenceSyncId,
+                            version = nextVersion(),
+                            originId = originId,
+                            isDeleted = 0
+                        )
+                        generated++
+                    }
+                }
+
+                startIndex += occurrences.size
+                if (occurrences.size < DefaultOccurrenceLimit) break
+            }
+        }
+        generated
+    }
 
     internal suspend fun setBudget(
         yearMonth: YearMonth,
@@ -306,10 +450,23 @@ internal class DB(driver: SqlDriver) {
             ).executeAsList()
         }
 
+        val recurring = when (mode) {
+            SnapshotMode.Live -> recurringQueries.getSyncedRecurringTransactionsSince(
+                originId = localDeviceId,
+                sinceVersion = sinceVersion,
+                mapper = ::toSyncedRecurringRow
+            ).executeAsList()
+
+            SnapshotMode.Backup -> recurringQueries.getAllSyncedRecurringTransactions(
+                mapper = ::toSyncedRecurringRow
+            ).executeAsList()
+        }
+
         SyncSnapshot(
             deviceId = localDeviceId,
             transactions = transactions,
-            budgets = budgets
+            budgets = budgets,
+            recurring = recurring
         )
     }
 
@@ -331,6 +488,8 @@ internal class DB(driver: SqlDriver) {
         var ignored = 0
         var budgetsInserted = 0
         var budgetsUpdated = 0
+        var recurringInserted = 0
+        var recurringUpdated = 0
         var highestRemoteVersion = 0L
         var highestPeerVersion = 0L
 
@@ -417,6 +576,91 @@ internal class DB(driver: SqlDriver) {
             }
         }
 
+        // Recurring rules are authored rows like transactions: only their owner may change them, and
+        // the same per-peer version cursor covers them because every local write allocates a version
+        // from the shared Lamport counter.
+        remote.recurring.forEach { incoming ->
+            val incomingOrigin = incoming.originId.ifBlank { remote.deviceId }
+            val candidate = if (incomingOrigin == incoming.originId) {
+                incoming
+            } else {
+                incoming.copy(originId = incomingOrigin)
+            }
+
+            val local = recurringQueries.getRecurringBySyncId(
+                syncId = candidate.syncId,
+                mapper = ::toSyncedRecurringRow
+            ).executeAsOneOrNull()
+
+            if (peerOnly) {
+                val peerOwnsRow = candidate.originId == remote.deviceId
+                val localOwnedByPeer = local?.originId == remote.deviceId
+                if (!peerOwnsRow || (local != null && !localOwnedByPeer)) {
+                    ignored++
+                    return@forEach
+                }
+            }
+
+            val stored = if (adoptBackupOwner && candidate.originId == remote.deviceId) {
+                candidate.copy(originId = localDeviceId)
+            } else {
+                candidate
+            }
+
+            val changesRow = when {
+                local == null -> true
+                adoptBackupOwner && stored.originId != local.originId -> true
+                else -> SyncedTransactionComparator.supersedes(candidate = stored, current = local)
+            }
+
+            when {
+                local == null -> {
+                    recurringQueries.insertRecurringTransaction(
+                        amount = stored.amount,
+                        type = stored.type,
+                        category = stored.category,
+                        description = stored.description,
+                        frequency = stored.frequency,
+                        startDate = stored.startDate,
+                        endDate = stored.endDate,
+                        isPaused = stored.isPaused.asFlag(),
+                        syncId = stored.syncId,
+                        version = stored.version,
+                        originId = stored.originId,
+                        isDeleted = stored.isDeleted.asFlag()
+                    )
+                    recurringInserted++
+                }
+
+                changesRow -> {
+                    recurringQueries.updateSyncedRecurringTransaction(
+                        amount = stored.amount,
+                        type = stored.type,
+                        category = stored.category,
+                        description = stored.description,
+                        frequency = stored.frequency,
+                        startDate = stored.startDate,
+                        endDate = stored.endDate,
+                        isPaused = stored.isPaused.asFlag(),
+                        version = stored.version,
+                        originId = stored.originId,
+                        isDeleted = stored.isDeleted.asFlag(),
+                        syncId = stored.syncId
+                    )
+                    recurringUpdated++
+                }
+
+                else -> unchanged++
+            }
+
+            if (stored.version > highestRemoteVersion) highestRemoteVersion = stored.version
+
+            if (peerOnly && stored.originId == remote.deviceId) {
+                val applied = maxOf(stored.version, local?.version ?: 0L)
+                if (applied > highestPeerVersion) highestPeerVersion = applied
+            }
+        }
+
         // Budgets are shared settings rather than rows owned by one device, so both devices may
         // update any of them. The Lamport version still decides which copy wins.
         remote.budgets.forEach { incoming ->
@@ -476,7 +720,9 @@ internal class DB(driver: SqlDriver) {
                 unchanged = unchanged,
                 ignored = ignored,
                 budgetsInserted = budgetsInserted,
-                budgetsUpdated = budgetsUpdated
+                budgetsUpdated = budgetsUpdated,
+                recurringInserted = recurringInserted,
+                recurringUpdated = recurringUpdated
             )
         )
     }
@@ -564,5 +810,69 @@ internal class DB(driver: SqlDriver) {
         originId = originId
     )
 
+    private fun toSyncedRecurringRow(
+        id: Long,
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: String,
+        endDate: String?,
+        isPaused: Long,
+        syncId: String,
+        version: Long,
+        originId: String,
+        isDeleted: Long
+    ) = SyncedRecurringTransaction(
+        syncId = syncId,
+        amount = amount,
+        type = type,
+        category = category,
+        description = description,
+        frequency = frequency,
+        startDate = startDate,
+        endDate = endDate,
+        isPaused = isPaused != 0L,
+        version = version,
+        originId = originId,
+        isDeleted = isDeleted != 0L
+    )
+
+    private fun toRecurringDomainModel(
+        id: Long,
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: String,
+        endDate: String?,
+        isPaused: Long,
+        originId: String
+    ) = RecurringTransactionDomainModel(
+        id = id,
+        amount = amount,
+        type = type,
+        category = category,
+        description = description,
+        frequency = frequency,
+        startDate = startDate.parseDayMonthYear(),
+        endDate = endDate?.parseDayMonthYear(),
+        isPaused = isPaused != 0L,
+        originId = originId
+    )
+
+    private fun recurringOccurrenceSyncId(ruleSyncId: String, date: LocalDate): String =
+        "$ruleSyncId-${date}"
+
+    private fun currentLocalDate(): LocalDate =
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
     private fun Boolean.asFlag(): Long = if (this) 1L else 0L
+
+    private data class RecurringRuleToMaterialize(
+        val syncId: String,
+        val rule: RecurringTransactionDomainModel
+    )
 }
