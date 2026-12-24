@@ -60,6 +60,7 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format.char
+import me.ilker.balance_tracker.common.RecurringBadge
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.balance
 import me.ilker.balance_tracker.resources.breakdown
@@ -864,6 +865,11 @@ private fun CategoryTransactionRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                if (transaction.isRecurring) {
+                    Spacer(Modifier.height(4.dp))
+                    RecurringBadge()
                 }
             }
 

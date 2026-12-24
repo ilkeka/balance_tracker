@@ -23,7 +23,9 @@ internal data class SyncedTransactionDto(
     val description: String?,
     val version: Long,
     val originId: String,
-    val isDeleted: Boolean
+    val isDeleted: Boolean,
+    val recurringRuleSyncId: String? = null,
+    val recurringOccurrenceDate: String? = null
 )
 
 internal fun SyncedTransaction.toDto() = SyncedTransactionDto(
@@ -35,7 +37,9 @@ internal fun SyncedTransaction.toDto() = SyncedTransactionDto(
     description = description,
     version = version,
     originId = originId,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    recurringRuleSyncId = recurringRuleSyncId,
+    recurringOccurrenceDate = recurringOccurrenceDate
 )
 
 internal fun SyncedTransactionDto.toSynced(): SyncedTransaction = SyncedTransaction(
@@ -47,5 +51,7 @@ internal fun SyncedTransactionDto.toSynced(): SyncedTransaction = SyncedTransact
     description = description,
     version = version,
     originId = originId,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    recurringRuleSyncId = recurringRuleSyncId,
+    recurringOccurrenceDate = recurringOccurrenceDate
 )

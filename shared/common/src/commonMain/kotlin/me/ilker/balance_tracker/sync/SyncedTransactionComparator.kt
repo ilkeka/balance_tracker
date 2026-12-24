@@ -30,6 +30,14 @@ internal object SyncedTransactionComparator {
             currentOriginId = current.originId
         )
 
+    fun supersedes(candidate: SyncedRecurringTransaction, current: SyncedRecurringTransaction): Boolean =
+        supersedes(
+            candidateVersion = candidate.version,
+            candidateOriginId = candidate.originId,
+            currentVersion = current.version,
+            currentOriginId = current.originId
+        )
+
     private fun supersedes(
         candidateVersion: Long,
         candidateOriginId: String,
