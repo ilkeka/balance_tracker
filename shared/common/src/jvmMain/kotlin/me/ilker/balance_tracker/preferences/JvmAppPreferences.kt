@@ -1,6 +1,7 @@
 package me.ilker.balance_tracker.preferences
 
 import java.util.prefs.Preferences
+import kotlinx.datetime.LocalDate
 import me.ilker.balance_tracker.theme.ThemePreference
 
 internal class JvmAppPreferences : AppPreferences {
@@ -17,6 +18,20 @@ internal class JvmAppPreferences : AppPreferences {
     override fun setThemePreference(preference: ThemePreference) {
         preferences.put(ThemePreferenceKey, preference.name)
 
+        flush()
+    }
+
+    override fun recurringDueTodayDismissedOn(): LocalDate? = preferences
+        .get(RecurringDueTodayDismissedOnKey, null)
+        ?.let { stored -> runCatching { LocalDate.parse(stored) }.getOrNull() }
+
+    override fun setRecurringDueTodayDismissedOn(date: LocalDate) {
+        preferences.put(RecurringDueTodayDismissedOnKey, date.toString())
+
+        flush()
+    }
+
+    private fun flush() {
         try {
             preferences.flush()
         } catch (_: Exception) {
@@ -26,5 +41,6 @@ internal class JvmAppPreferences : AppPreferences {
 
     private companion object {
         const val ThemePreferenceKey = "theme_preference"
+        const val RecurringDueTodayDismissedOnKey = "recurring_due_today_dismissed_on"
     }
 }

@@ -167,4 +167,52 @@ class RecurringTransactionTest {
         assertEquals(1, oldDaily.firstOccurrenceIndexAfter(after) - oldDaily.firstOccurrenceIndexAfter(after.minus(1, kotlinx.datetime.DateTimeUnit.DAY)))
         assertEquals(LocalDate(2026, 1, 2), oldDaily.occurrenceAt(oldDaily.firstOccurrenceIndexAfter(after)))
     }
+
+    @Test
+    fun recurringDueTodayNeedsAnActiveRuleAndItsLiveGeneratedRow() {
+        val today = LocalDate(2026, 1, 31)
+        val active = rule().copy(syncId = "rule-1")
+        val paused = rule().copy(syncId = "rule-2", isPaused = true)
+        val ended = rule(endDate = LocalDate(2026, 1, 30)).copy(syncId = "rule-3")
+        val future = rule(startDate = LocalDate(2026, 2, 1)).copy(syncId = "rule-4")
+
+        fun generated(ruleSyncId: String, occurrence: LocalDate = today) = TransactionDomainModel(
+            id = 1,
+            amount = 10.0,
+            dateTime = occurrence.toDayMonthYearString(),
+            type = TransactionType.Expense,
+            category = TransactionCategory.Predefined.Other,
+            description = null,
+            originId = "device",
+            recurringRuleSyncId = ruleSyncId,
+            recurringOccurrenceDate = occurrence
+        )
+
+        val rules = listOf(active, paused, ended, future)
+        assertEquals(
+            listOf(active),
+            recurringDueToday(
+                rules = rules,
+                transactions = listOf(generated("rule-1")),
+                today = today
+            )
+        )
+
+        // A skipped/deleted row or one from another occurrence cannot keep the reminder alive.
+        assertTrue(recurringDueToday(rules, transactions = emptyList(), today = today).isEmpty())
+        assertTrue(
+            recurringDueToday(
+                rules = rules,
+                transactions = listOf(generated("rule-1", occurrence = LocalDate(2026, 1, 30))),
+                today = today
+            ).isEmpty()
+        )
+        assertTrue(
+            recurringDueToday(
+                rules = listOf(paused, ended, future),
+                transactions = listOf(generated("rule-2"), generated("rule-3"), generated("rule-4")),
+                today = today
+            ).isEmpty()
+        )
+    }
 }

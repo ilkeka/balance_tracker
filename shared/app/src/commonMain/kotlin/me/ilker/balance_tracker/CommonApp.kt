@@ -160,7 +160,7 @@ fun CommonApp() {
             ) {
                 composable<Home> { navBackStackEntry ->
                     val manager = rememberManager(entry = navBackStackEntry, store = managerStore) {
-                        HomeManager(sdk = sdk)
+                        HomeManager(sdk = sdk, appPreferences = appPreferences)
                     }
                     val state = manager.state.collectAsStateWithLifecycle()
 
@@ -170,6 +170,8 @@ fun CommonApp() {
                         add = { navController.navigate(AddTransaction) },
                         onTransactionsClicked = { navController.navigate(Transactions(yearMonth = state.value.selectedDate.yearMonth.toString())) },
                         onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
+                        onDueRecurringClick = { navController.navigate(RecurringTransactions) },
+                        onDismissDueRecurringToday = { manager.sendIntent(HomeIntent.DismissDueRecurringToday) },
                         onSearch = { navController.navigate(SearchTransactions) },
                         onSettings = { navController.navigate(Settings) },
                     )
