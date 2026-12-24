@@ -12,6 +12,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.yearMonth
+import me.ilker.balance_tracker.preferences.AppPreferences
 import me.ilker.balance_tracker.sdk.BalanceTrackerSDK
 import me.ilker.balance_tracker.sdk.RecurringTransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionDomainModel
@@ -24,7 +25,8 @@ import me.ilker.core.extensions.round
 import kotlin.time.Clock
 
 class HomeManager(
-    private val sdk: BalanceTrackerSDK
+    private val sdk: BalanceTrackerSDK,
+    private val appPreferences: AppPreferences
 ) : Manager<HomeState, HomeIntent, HomeSideEffect>() {
     private val today = MutableStateFlow(currentLocalDate())
 
@@ -41,6 +43,18 @@ class HomeManager(
     override fun sendIntent(intent: HomeIntent) {
         when (intent) {
             is HomeIntent.SetSelectedYearMonth -> handleSetSelectedYearMonth(intent.yearMonth)
+            HomeIntent.DismissDueRecurringToday -> handleDismissDueRecurringToday()
+        }
+    }
+
+    private fun handleDismissDueRecurringToday() {
+        val dismissedDate = today.value
+        appPreferences.setRecurringDueTodayDismissedOn(dismissedDate)
+        currentState.update {
+            when (it) {
+                HomeState.InitialState -> it
+                is HomeState.Loaded -> it.copy(dueRecurringToday = emptyList())
+            }
         }
     }
 
@@ -115,11 +129,17 @@ class HomeManager(
                 transactions = transactionsGropedByDateTime
             )
         }
-        val dueRecurringToday = recurringDueToday(
-            rules = content.rules,
-            transactions = normalizedTransactions,
-            today = content.today
-        )
+        val dueRecurringToday = if (
+            appPreferences.recurringDueTodayDismissedOn() == content.today
+        ) {
+            emptyList()
+        } else {
+            recurringDueToday(
+                rules = content.rules,
+                transactions = normalizedTransactions,
+                today = content.today
+            )
+        }
 
         currentState.update {
             when (it) {

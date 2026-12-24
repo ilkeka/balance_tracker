@@ -107,6 +107,7 @@
     <string name="recurring_delete_series_confirm_title">Eliminare questa e le future occorrenze?</string>
     <string name="recurring_deleted_feedback">Transazione ricorrente eliminata</string>
     <string name="recurring_detail_title">Transazione ricorrente</string>
+    <string name="recurring_due_today_dismiss">Chiudi il promemoria di oggi</string>
     <string name="recurring_due_today_hint">Aggiunte alle transazioni di oggi. Tocca per rivedere le regole ricorrenti.</string>
     <string name="recurring_edit_future_note">Le modifiche valgono per le future occorrenze. Le transazioni già create restano invariate.</string>
     <string name="recurring_edit_title">Modifica transazione ricorrente</string>

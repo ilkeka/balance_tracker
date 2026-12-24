@@ -107,6 +107,7 @@
     <string name="recurring_delete_series_confirm_title">Delete this and future occurrences?</string>
     <string name="recurring_deleted_feedback">Recurring transaction deleted</string>
     <string name="recurring_detail_title">Recurring transaction</string>
+    <string name="recurring_due_today_dismiss">Dismiss due-today reminder</string>
     <string name="recurring_due_today_hint">Added to today's transactions. Tap to review your recurring rules.</string>
     <string name="recurring_edit_future_note">Changes apply to future occurrences. Transactions already created stay untouched.</string>
     <string name="recurring_edit_title">Edit recurring transaction</string>

@@ -7,4 +7,6 @@ sealed interface HomeIntent : Intent {
     data class SetSelectedYearMonth(
         val yearMonth: YearMonth
     ): HomeIntent
+
+    data object DismissDueRecurringToday : HomeIntent
 }

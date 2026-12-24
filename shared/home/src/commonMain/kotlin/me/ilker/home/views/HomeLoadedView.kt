@@ -23,11 +23,11 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,6 +77,7 @@ import me.ilker.balance_tracker.resources.next_year
 import me.ilker.balance_tracker.resources.previous_month
 import me.ilker.balance_tracker.resources.previous_year
 import me.ilker.balance_tracker.resources.recurring_due_today
+import me.ilker.balance_tracker.resources.recurring_due_today_dismiss
 import me.ilker.balance_tracker.resources.recurring_due_today_hint
 import me.ilker.balance_tracker.resources.recurring_title
 import me.ilker.balance_tracker.resources.see_all
@@ -102,6 +103,7 @@ internal fun HomeLoadedView(
     onTransactionsClicked: () -> Unit,
     onClick: (id: Long) -> Unit,
     onDueRecurringClick: () -> Unit,
+    onDismissDueRecurringToday: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit = {}
 ) {
@@ -158,6 +160,7 @@ internal fun HomeLoadedView(
                         RecurringDueTodayBanner(
                             count = state.dueRecurringToday.size,
                             onClick = onDueRecurringClick,
+                            onDismiss = onDismissDueRecurringToday,
                             modifier = Modifier.padding(horizontal = HomeScreenPadding)
                         )
                     }
@@ -277,6 +280,7 @@ internal fun HomeLoadedView(
 private fun RecurringDueTodayBanner(
     count: Int,
     onClick: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -337,13 +341,15 @@ private fun RecurringDueTodayBanner(
                 )
             }
 
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(4.dp))
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(Res.string.recurring_due_today_dismiss),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
         }
     }
 }

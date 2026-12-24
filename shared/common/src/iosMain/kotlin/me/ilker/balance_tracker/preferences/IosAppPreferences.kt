@@ -1,5 +1,6 @@
 package me.ilker.balance_tracker.preferences
 
+import kotlinx.datetime.LocalDate
 import me.ilker.balance_tracker.theme.ThemePreference
 import platform.Foundation.NSUserDefaults
 
@@ -15,7 +16,16 @@ internal class IosAppPreferences : AppPreferences {
         defaults.setObject(preference.name, forKey = ThemePreferenceKey)
     }
 
+    override fun recurringDueTodayDismissedOn(): LocalDate? = defaults
+        .stringForKey(RecurringDueTodayDismissedOnKey)
+        ?.let { stored -> runCatching { LocalDate.parse(stored) }.getOrNull() }
+
+    override fun setRecurringDueTodayDismissedOn(date: LocalDate) {
+        defaults.setObject(date.toString(), forKey = RecurringDueTodayDismissedOnKey)
+    }
+
     private companion object {
         const val ThemePreferenceKey = "theme_preference"
+        const val RecurringDueTodayDismissedOnKey = "recurring_due_today_dismissed_on"
     }
 }

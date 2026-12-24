@@ -16,6 +16,7 @@ fun HomeScreen(
     onTransactionsClicked: () -> Unit,
     onClick: (id: Long) -> Unit,
     onDueRecurringClick: () -> Unit,
+    onDismissDueRecurringToday: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit
 ) {
@@ -31,6 +32,7 @@ fun HomeScreen(
             onTransactionsClicked = onTransactionsClicked,
             onClick = onClick,
             onDueRecurringClick = onDueRecurringClick,
+            onDismissDueRecurringToday = onDismissDueRecurringToday,
             onSearch = onSearch,
             onSettings = onSettings
         )
