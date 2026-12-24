@@ -12,8 +12,18 @@ data class TransactionDomainModel(
     val category: TransactionCategory,
     val description: String?,
     /** Device that created this transaction. Only that device may edit or delete it. */
-    val originId: String
-)
+    val originId: String,
+    /**
+     * Rule that generated this transaction, or null for a manually entered row. The sync id is a
+     * stable cross-device link because local row ids differ between devices.
+     */
+    val recurringRuleSyncId: String? = null,
+    /** The occurrence date the rule scheduled, which stays fixed even if the row is edited later. */
+    val recurringOccurrenceDate: LocalDate? = null
+) {
+    val isRecurring: Boolean
+        get() = recurringRuleSyncId != null
+}
 
 private val DayMonthYearFormat = LocalDate.Format {
     day()

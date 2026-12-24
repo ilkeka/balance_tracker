@@ -1,6 +1,8 @@
 package me.ilker.balance_tracker.sdk
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -114,5 +116,55 @@ class RecurringTransactionTest {
         assertEquals(LocalDate(2026, 1, 31), monthly.nextOccurrenceOnOrAfter(LocalDate(2026, 1, 1)))
         assertEquals(LocalDate(2026, 3, 31), monthly.nextOccurrenceOnOrAfter(LocalDate(2026, 3, 1)))
         assertNull(rule(endDate = LocalDate(2026, 2, 28)).nextOccurrenceOnOrAfter(LocalDate(2026, 3, 1)))
+    }
+
+    @Test
+    fun occurrencesAfterStartsStrictlyAfterTheCursor() {
+        val monthly = rule()
+
+        assertEquals(
+            listOf(LocalDate(2026, 2, 28), LocalDate(2026, 3, 31)),
+            monthly.occurrencesAfter(
+                after = LocalDate(2026, 1, 31),
+                until = LocalDate(2026, 3, 31)
+            )
+        )
+        assertEquals(
+            listOf(LocalDate(2026, 3, 31)),
+            monthly.occurrencesAfter(
+                after = LocalDate(2026, 2, 28),
+                until = LocalDate(2026, 3, 31),
+                limit = 1
+            )
+        )
+        assertTrue(monthly.occurrencesAfter(after = LocalDate(2026, 4, 30), until = LocalDate(2026, 4, 30)).isEmpty())
+    }
+
+    @Test
+    fun missedOccurrencesCheckUsesTheCursor() {
+        assertTrue(rule(startDate = LocalDate(2026, 1, 1)).hasMissedOccurrencesBefore(LocalDate(2026, 1, 2)))
+        assertTrue(!rule(startDate = LocalDate(2026, 1, 1), endDate = LocalDate(2026, 1, 1)).hasMissedOccurrencesBefore(LocalDate(2026, 1, 1)))
+
+        val alreadyProcessed = rule(
+            frequency = RecurringFrequency.Daily,
+            startDate = LocalDate(2026, 1, 1),
+            endDate = null
+        ).copy(
+            lastMaterializedOn = LocalDate(2026, 1, 1)
+        )
+        assertTrue(!alreadyProcessed.hasMissedOccurrencesBefore(LocalDate(2026, 1, 2)))
+        assertTrue(alreadyProcessed.hasMissedOccurrencesBefore(LocalDate(2026, 1, 3)))
+    }
+
+    @Test
+    fun firstIndexAfterUsesBinarySearchOnOldRules() {
+        val oldDaily = rule(
+            frequency = RecurringFrequency.Daily,
+            startDate = LocalDate(2000, 1, 1)
+        )
+        val after = LocalDate(2026, 1, 1)
+
+        assertEquals(1, oldDaily.firstOccurrenceIndexAfter(after) - oldDaily.firstOccurrenceIndexAfter(after.minus(1, kotlinx.datetime.DateTimeUnit.DAY)))
+        assertEquals(LocalDate(2026, 1, 2), oldDaily.occurrenceAt(oldDaily.firstOccurrenceIndexAfter(after)))
     }
 }

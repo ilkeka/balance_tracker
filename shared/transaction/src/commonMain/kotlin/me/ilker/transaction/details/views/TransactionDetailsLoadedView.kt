@@ -1,5 +1,6 @@
 package me.ilker.transaction.details.views
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +14,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Create
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,14 +38,21 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import me.ilker.balance_tracker.common.RecurringBadge
 import me.ilker.balance_tracker.resources.Res
+import me.ilker.balance_tracker.resources.cancel
 import me.ilker.balance_tracker.resources.category
 import me.ilker.balance_tracker.resources.date
 import me.ilker.balance_tracker.resources.delete
@@ -49,6 +61,11 @@ import me.ilker.balance_tracker.resources.description_not_found
 import me.ilker.balance_tracker.resources.edit
 import me.ilker.balance_tracker.resources.expense
 import me.ilker.balance_tracker.resources.income
+import me.ilker.balance_tracker.resources.recurring_delete_series_action
+import me.ilker.balance_tracker.resources.recurring_delete_series_confirm_message
+import me.ilker.balance_tracker.resources.recurring_delete_series_confirm_title
+import me.ilker.balance_tracker.resources.recurring_generated_from
+import me.ilker.balance_tracker.resources.recurring_skip_occurrence
 import me.ilker.balance_tracker.resources.transaction_details
 import me.ilker.balance_tracker.resources.transaction_read_only_note
 import me.ilker.balance_tracker.sdk.TransactionType
@@ -66,11 +83,16 @@ internal fun TransactionDetailsLoadedView(
     state: TransactionDetailsState.DetailsLoadedState,
     snackbarHostState: SnackbarHostState,
     onEditClicked: (id: Long) -> Unit,
+    onSkipOccurrence: () -> Unit,
+    onDeleteRecurringSeries: () -> Unit,
+    onViewRule: (syncId: String) -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit
 ) {
     val transaction = state.transaction
     val isExpense = transaction.type == TransactionType.Expense
+    val canAct = !state.isDeleting && !state.isOpeningEdit && !state.isAwaitingUndo
+    var showDeleteSeriesConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -83,34 +105,86 @@ internal fun TransactionDetailsLoadedView(
         },
         bottomBar = {
             if (state.isOwned) {
-                Button(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = ScreenPadding, vertical = 12.dp),
-                    onClick = onDelete,
-                    enabled = !state.isDeleting && !state.isOpeningEdit,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (state.isDeleting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = LocalContentColor.current
-                        )
+                    if (transaction.isRecurring) {
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onSkipOccurrence,
+                            enabled = canAct,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventRepeat,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(text = stringResource(Res.string.recurring_skip_occurrence))
+                        }
+
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { showDeleteSeriesConfirm = true },
+                            enabled = canAct,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            if (state.isDeleting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text(text = stringResource(Res.string.recurring_delete_series_action))
+                        }
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onDelete,
+                            enabled = canAct,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            if (state.isDeleting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text(text = stringResource(Res.string.delete))
+                        }
                     }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Text(text = stringResource(Res.string.delete))
                 }
             }
         }
@@ -130,8 +204,55 @@ internal fun TransactionDetailsLoadedView(
             item {
                 AmountCard(
                     amount = transaction.amount.toHumanReadableValue(),
-                    isExpense = isExpense
+                    isExpense = isExpense,
+                    isRecurring = transaction.isRecurring
                 )
+            }
+
+            val ruleSyncId = transaction.recurringRuleSyncId
+            if (transaction.isRecurring && ruleSyncId != null) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onViewRule(ruleSyncId) },
+                        shape = CardShape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(CardPadding),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+
+                            Spacer(Modifier.width(12.dp))
+
+                            Text(
+                                text = stringResource(Res.string.recurring_generated_from),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
             }
 
             item {
@@ -198,7 +319,7 @@ internal fun TransactionDetailsLoadedView(
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onEditClicked(transaction.id) },
-                        enabled = !state.isOpeningEdit && !state.isDeleting,
+                        enabled = canAct,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.primary
                         )
@@ -225,12 +346,43 @@ internal fun TransactionDetailsLoadedView(
             }
         }
     }
+
+    if (showDeleteSeriesConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSeriesConfirm = false },
+            title = {
+                Text(text = stringResource(Res.string.recurring_delete_series_confirm_title))
+            },
+            text = {
+                Text(text = stringResource(Res.string.recurring_delete_series_confirm_message))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteSeriesConfirm = false
+                        onDeleteRecurringSeries()
+                    }
+                ) {
+                    Text(
+                        text = stringResource(Res.string.delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSeriesConfirm = false }) {
+                    Text(text = stringResource(Res.string.cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun AmountCard(
     amount: String,
-    isExpense: Boolean
+    isExpense: Boolean,
+    isRecurring: Boolean
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -259,6 +411,10 @@ private fun AmountCard(
             )
 
             TypeBadge(isExpense = isExpense)
+
+            if (isRecurring) {
+                RecurringBadge()
+            }
         }
     }
 }

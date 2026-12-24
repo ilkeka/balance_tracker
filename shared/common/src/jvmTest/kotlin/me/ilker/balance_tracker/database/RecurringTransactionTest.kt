@@ -67,15 +67,128 @@ class RecurringTransactionTest {
     }
 
     @Test
-    fun pausedRuleDoesNotGenerateUntilResumed() = runTest {
+    fun resumingSkipsOccurrencesMissedWhilePaused() = runTest {
         val db = inMemoryDb()
         val id = addMonthlyRule(db, startDate = LocalDate(2026, 1, 31))
 
-        db.setRecurringTransactionPaused(id = id, paused = true)
+        db.setRecurringTransactionPaused(id = id, paused = true, today = LocalDate(2026, 3, 31))
         assertEquals(0, db.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
 
-        db.setRecurringTransactionPaused(id = id, paused = false)
+        // Default resume starts again from today instead of backfilling Jan through March.
+        db.setRecurringTransactionPaused(id = id, paused = false, today = LocalDate(2026, 3, 31))
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
+
+        val dates = db.getTransactions().executeAsList().map { it.dateTime }
+        assertEquals(listOf("31/03/2026"), dates)
+    }
+
+    @Test
+    fun resumingWithCatchUpBackfillsMissedOccurrences() = runTest {
+        val db = inMemoryDb()
+        val id = addMonthlyRule(db, startDate = LocalDate(2026, 1, 31))
+
+        db.setRecurringTransactionPaused(id = id, paused = true, today = LocalDate(2026, 3, 31))
+        assertEquals(0, db.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
+
+        db.setRecurringTransactionPaused(
+            id = id,
+            paused = false,
+            catchUpMissed = true,
+            today = LocalDate(2026, 3, 31)
+        )
         assertEquals(3, db.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
+    }
+
+    @Test
+    fun materializationAdvancesTheCursorAndSkipsPastOccurrences() = runTest {
+        val db = inMemoryDb()
+        val id = addMonthlyRule(db, startDate = LocalDate(2026, 1, 31))
+
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        val afterFirst = db.getRecurringTransactionById(id = id).executeAsOneOrNull()
+        assertEquals(LocalDate(2026, 1, 31), afterFirst?.lastMaterializedOn)
+
+        val untouchedVersion = db.exportSnapshot(mode = SnapshotMode.Live).recurring.single().version
+        assertEquals(0, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        assertEquals(untouchedVersion, db.exportSnapshot(mode = SnapshotMode.Live).recurring.single().version)
+
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        val afterSecond = db.getRecurringTransactionById(id = id).executeAsOneOrNull()
+        assertEquals(LocalDate(2026, 2, 28), afterSecond?.lastMaterializedOn)
+        assertTrue(db.exportSnapshot(mode = SnapshotMode.Live).recurring.single().version > untouchedVersion)
+    }
+
+    @Test
+    fun generatedTransactionsCarryTheirRuleLink() = runTest {
+        val db = inMemoryDb()
+        val id = addMonthlyRule(db)
+        val ruleSyncId = db.exportSnapshot(mode = SnapshotMode.Live).recurring.single().syncId
+        assertTrue(id > 0)
+        db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31))
+
+        val generated = db.getTransactions().executeAsList().single()
+        assertEquals(ruleSyncId, generated.recurringRuleSyncId)
+        assertEquals(LocalDate(2026, 1, 31), generated.recurringOccurrenceDate)
+        assertEquals("$ruleSyncId-2026-01-31", db.exportSnapshot(mode = SnapshotMode.Live).transactions.single().syncId)
+        assertEquals(ruleSyncId, db.exportSnapshot(mode = SnapshotMode.Live).transactions.single().recurringRuleSyncId)
+    }
+
+    @Test
+    fun editingARuleLeavesPastTransactionsUntouchedAndAppliesToFuture() = runTest {
+        val db = inMemoryDb()
+        val id = addMonthlyRule(db, startDate = LocalDate(2026, 1, 31))
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        val past = db.getTransactions().executeAsList().single()
+
+        val changed = db.editRecurringTransaction(
+            id = id,
+            amount = 150.0,
+            type = TransactionType.Expense,
+            category = TransactionCategory.Predefined.RentMortgage,
+            description = "Rent increase",
+            frequency = RecurringFrequency.Monthly,
+            startDate = LocalDate(2026, 1, 31),
+            endDate = null,
+            today = LocalDate(2026, 2, 28)
+        )
+        assertEquals(1L, changed)
+
+        // The January occurrence was already materialized and stays as it was.
+        assertEquals(100.0, db.getTransactionById(id = past.id).executeAsOneOrNull()?.amount)
+        assertEquals("Rent", db.getTransactionById(id = past.id).executeAsOneOrNull()?.description)
+
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        val february = db.getTransactions().executeAsList().single { it.dateTime == "28/02/2026" }
+        assertEquals(150.0, february.amount)
+        assertEquals("Rent increase", february.description)
+    }
+
+    @Test
+    fun skippingOneOccurrenceKeepsTheSeriesRunning() = runTest {
+        val db = inMemoryDb()
+        addMonthlyRule(db)
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        val january = db.getTransactions().executeAsList().single()
+
+        db.deleteTransaction(id = january.id)
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+
+        val dates = db.getTransactions().executeAsList().map { it.dateTime }
+        assertEquals(listOf("28/02/2026"), dates)
+    }
+
+    @Test
+    fun deletingThisAndFutureRemovesTheOccurrenceAndStopsTheRule() = runTest {
+        val db = inMemoryDb()
+        addMonthlyRule(db)
+        assertEquals(2, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        val february = db.getTransactions().executeAsList().single { it.dateTime == "28/02/2026" }
+
+        assertEquals(1L, db.deleteRecurringTransactionAndFuture(transactionId = february.id))
+
+        assertTrue(db.getRecurringTransactions().executeAsList().isEmpty())
+        assertEquals(listOf("31/01/2026"), db.getTransactions().executeAsList().map { it.dateTime })
+        assertEquals(0, db.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
     }
 
     @Test
@@ -159,6 +272,63 @@ class RecurringTransactionTest {
         )
         assertEquals(1, stats.stats.recurringUpdated)
         assertTrue(peer.getRecurringTransactions().executeAsList().isEmpty())
+    }
+
+    @Test
+    fun undoingDeleteRestoresTheRuleAndFutureGeneration() = runTest {
+        val db = inMemoryDb()
+        val id = addMonthlyRule(db)
+
+        assertEquals(1L, db.deleteRecurringTransaction(id = id))
+        assertTrue(db.getRecurringTransactions().executeAsList().isEmpty())
+
+        assertEquals(1L, db.restoreRecurringTransaction(id = id))
+        assertEquals(1, db.getRecurringTransactions().executeAsList().size)
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+    }
+
+    @Test
+    fun undoingThisAndFutureRestoresTheOccurrenceAndRule() = runTest {
+        val db = inMemoryDb()
+        addMonthlyRule(db)
+        assertEquals(2, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        val february = db.getTransactions().executeAsList().single { it.dateTime == "28/02/2026" }
+
+        assertEquals(1L, db.deleteRecurringTransactionAndFuture(transactionId = february.id))
+        assertEquals(1L, db.restoreRecurringTransactionAndFuture(transactionId = february.id))
+
+        assertEquals(1, db.getRecurringTransactions().executeAsList().size)
+        assertEquals(
+            setOf("31/01/2026", "28/02/2026"),
+            db.getTransactions().executeAsList().map { it.dateTime }.toSet()
+        )
+    }
+
+    @Test
+    fun aPeerCannotEditARule() = runTest {
+        val owner = inMemoryDb()
+        val peer = inMemoryDb()
+        addMonthlyRule(owner)
+        peer.importSnapshot(
+            remote = owner.exportSnapshot(mode = SnapshotMode.Live),
+            mode = SnapshotMode.Live
+        )
+        val received = peer.getRecurringTransactions().executeAsList().single()
+
+        val changed = peer.editRecurringTransaction(
+            id = received.id,
+            amount = 999.0,
+            type = TransactionType.Expense,
+            category = TransactionCategory.Predefined.Other,
+            description = "Hacked",
+            frequency = RecurringFrequency.Daily,
+            startDate = LocalDate(2026, 1, 1),
+            endDate = null,
+            today = LocalDate(2026, 2, 1)
+        )
+
+        assertEquals(0L, changed)
+        assertEquals(100.0, peer.getRecurringTransactions().executeAsList().single().amount)
     }
 
     @Test

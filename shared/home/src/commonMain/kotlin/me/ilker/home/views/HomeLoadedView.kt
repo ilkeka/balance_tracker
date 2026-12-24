@@ -62,6 +62,7 @@ import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format.char
+import me.ilker.balance_tracker.common.RecurringBadge
 import me.ilker.balance_tracker.resources.Res
 import me.ilker.balance_tracker.resources.add
 import me.ilker.balance_tracker.resources.balance
@@ -670,6 +671,11 @@ private fun Transaction(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (transaction.isRecurring) {
+                    Spacer(Modifier.height(4.dp))
+                    RecurringBadge()
                 }
             }
 

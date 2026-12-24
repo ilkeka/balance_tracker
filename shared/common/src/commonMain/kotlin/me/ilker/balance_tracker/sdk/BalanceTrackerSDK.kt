@@ -27,11 +27,46 @@ interface BalanceTrackerSDK {
         endDate: LocalDate?
     ): Long
 
-    /** Pauses or resumes a rule owned by this device. Returns the number of rows changed. */
-    suspend fun setRecurringTransactionPaused(id: Long, paused: Boolean): Long
+    /**
+     * Edits a rule owned by this device. Existing generated transactions stay untouched; the
+     * edited amount and schedule apply to occurrences from today onward.
+     */
+    suspend fun editRecurringTransaction(
+        id: Long,
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ): Long
+
+    /**
+     * Pauses or resumes a rule owned by this device. Resuming skips occurrences missed while
+     * paused unless [catchUpMissed] is true, and materializes any occurrences due today or later.
+     * Returns the number of rows changed.
+     */
+    suspend fun setRecurringTransactionPaused(
+        id: Long,
+        paused: Boolean,
+        catchUpMissed: Boolean = false
+    ): Long
 
     /** Soft-deletes a rule owned by this device. Returns the number of rows changed. */
     suspend fun deleteRecurringTransaction(id: Long): Long
+
+    /** Undoes [deleteRecurringTransaction] while the rule is still a local tombstone. */
+    suspend fun restoreRecurringTransaction(id: Long): Long
+
+    /**
+     * Soft-deletes a generated transaction together with its recurring rule, stopping the series
+     * while leaving past occurrences in place. Returns the number of transaction rows deleted.
+     */
+    suspend fun deleteRecurringTransactionAndFuture(transactionId: Long): Long
+
+    /** Undoes [deleteRecurringTransactionAndFuture], restoring both the occurrence and rule. */
+    suspend fun restoreRecurringTransactionAndFuture(transactionId: Long): Long
 
     /**
      * Materializes every due occurrence of this device's active rules into ordinary transactions,
@@ -79,6 +114,9 @@ interface BalanceTrackerSDK {
     suspend fun deleteTransaction(
         id: Long
     ): Long
+
+    /** Undoes a single transaction soft delete or skipped recurring occurrence. */
+    suspend fun restoreTransaction(id: Long): Long
 
     /**
      * Adds rows read from an external source, such as a CSV file.

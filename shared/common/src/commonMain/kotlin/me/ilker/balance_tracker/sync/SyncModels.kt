@@ -10,6 +10,8 @@ import me.ilker.balance_tracker.sdk.TransactionType
  *
  * [id] is deliberately absent: it is a local rowid and means nothing on another device. [syncId] is
  * the cross-device identity, minted once when the record is created and never changed afterwards.
+ * Generated rows also carry the recurring rule's sync id and occurrence date so the link survives
+ * sync without depending on local ids.
  */
 @Serializable
 data class SyncedTransaction(
@@ -21,7 +23,9 @@ data class SyncedTransaction(
     val description: String?,
     val version: Long,
     val originId: String,
-    val isDeleted: Boolean
+    val isDeleted: Boolean,
+    val recurringRuleSyncId: String? = null,
+    val recurringOccurrenceDate: String? = null
 )
 
 /**
@@ -45,7 +49,8 @@ data class SyncedBudget(
  *
  * Like transactions, rules are owned by the device that authored them: only [originId] may edit,
  * pause or delete the rule, and only it materializes the rule's occurrences into the ledger.
- * Dates use the persisted `dd/MM/yyyy` format.
+ * Dates use the persisted `dd/MM/yyyy` format. [lastMaterializedOn] travels with the rule so a
+ * restored backup knows how far the series has already been processed.
  */
 @Serializable
 data class SyncedRecurringTransaction(
@@ -60,7 +65,8 @@ data class SyncedRecurringTransaction(
     val isPaused: Boolean,
     val version: Long,
     val originId: String,
-    val isDeleted: Boolean
+    val isDeleted: Boolean,
+    val lastMaterializedOn: String? = null
 )
 
 /**

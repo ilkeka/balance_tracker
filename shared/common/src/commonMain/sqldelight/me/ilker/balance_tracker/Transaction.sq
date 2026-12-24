@@ -11,14 +11,16 @@ CREATE TABLE Transactions (
     syncId TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 0,
     originId TEXT NOT NULL,
-    isDeleted INTEGER NOT NULL DEFAULT 0
+    isDeleted INTEGER NOT NULL DEFAULT 0,
+    recurringRuleSyncId TEXT,
+    recurringOccurrenceDate TEXT
 );
 
 CREATE UNIQUE INDEX idx_transactions_sync_id ON Transactions(syncId);
 
 insertTransaction:
-INSERT INTO Transactions(amount, dateTime, type, category, description, syncId, version, originId, isDeleted)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO Transactions(amount, dateTime, type, category, description, syncId, version, originId, isDeleted, recurringRuleSyncId, recurringOccurrenceDate)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 editTransaction:
 UPDATE Transactions
@@ -30,12 +32,17 @@ UPDATE Transactions
 SET isDeleted = 1, version = :version
 WHERE id = :id AND originId = :originId;
 
+restoreTransaction:
+UPDATE Transactions
+SET isDeleted = 0, version = :version
+WHERE id = :id AND originId = :originId AND isDeleted = 1;
+
 getTransaction:
-SELECT id, amount, dateTime, type, category, description, originId FROM Transactions
+SELECT id, amount, dateTime, type, category, description, originId, recurringRuleSyncId, recurringOccurrenceDate FROM Transactions
 WHERE id = ? AND isDeleted = 0;
 
 getTransactions:
-SELECT id, amount, dateTime, type, category, description, originId FROM Transactions
+SELECT id, amount, dateTime, type, category, description, originId, recurringRuleSyncId, recurringOccurrenceDate FROM Transactions
 WHERE isDeleted = 0;
 
 getTransactionByContent:
@@ -52,22 +59,27 @@ assignOriginIdToUnsetRows:
 UPDATE Transactions SET originId = :originId WHERE originId = '';
 
 getTransactionBySyncId:
-SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted FROM Transactions
+SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted, recurringRuleSyncId, recurringOccurrenceDate FROM Transactions
 WHERE syncId = ?;
 
+getDeletedTransactionLink:
+SELECT originId, recurringRuleSyncId FROM Transactions
+WHERE id = ? AND isDeleted = 1;
+
 getAllSyncedTransactions:
-SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted FROM Transactions;
+SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted, recurringRuleSyncId, recurringOccurrenceDate FROM Transactions;
 
 -- Delta export: rows this device authored that changed after the peer's last applied version.
 -- A version of zero means "nothing applied yet", so the whole ledger goes out; that also keeps
 -- rows created before version tracking (version 0) from being skipped on the first sync.
 getSyncedTransactionsSince:
-SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted FROM Transactions
+SELECT id, amount, dateTime, type, category, description, syncId, version, originId, isDeleted, recurringRuleSyncId, recurringOccurrenceDate FROM Transactions
 WHERE originId = :originId
   AND (:sinceVersion = 0 OR version > :sinceVersion);
 
 updateSyncedTransaction:
 UPDATE Transactions
 SET amount = :amount, dateTime = :dateTime, type = :type, category = :category, description = :description,
-    version = :version, originId = :originId, isDeleted = :isDeleted
+    version = :version, originId = :originId, isDeleted = :isDeleted,
+    recurringRuleSyncId = :recurringRuleSyncId, recurringOccurrenceDate = :recurringOccurrenceDate
 WHERE syncId = :syncId;

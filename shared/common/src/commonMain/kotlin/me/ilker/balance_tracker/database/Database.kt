@@ -3,9 +3,11 @@ package me.ilker.balance_tracker.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import app.cash.sqldelight.db.SqlDriver
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import me.ilker.balance_tracker.Database
 import me.ilker.balance_tracker.Pairing
@@ -20,7 +22,7 @@ import me.ilker.balance_tracker.sdk.RecurringTransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionType
-import me.ilker.balance_tracker.sdk.occurrencesUntil
+import me.ilker.balance_tracker.sdk.occurrencesAfter
 import me.ilker.balance_tracker.sdk.parseDayMonthYear
 import me.ilker.balance_tracker.sdk.toDayMonthYearString
 import me.ilker.balance_tracker.sync.LinkedDevice
@@ -139,7 +141,7 @@ internal class DB(driver: SqlDriver) {
     }
 
     internal fun getTransactionById(id: Long) = transactionQueries
-        .getTransaction(id = id) { id, amount, dateTime, type, category, description, originId ->
+        .getTransaction(id = id) { id, amount, dateTime, type, category, description, originId, recurringRuleSyncId, recurringOccurrenceDate ->
             TransactionDomainModel(
                 id = id,
                 amount = amount,
@@ -147,12 +149,14 @@ internal class DB(driver: SqlDriver) {
                 type = type,
                 category = category,
                 description = description,
-                originId = originId
+                originId = originId,
+                recurringRuleSyncId = recurringRuleSyncId,
+                recurringOccurrenceDate = recurringOccurrenceDate?.parseDayMonthYear()
             )
         }
 
     internal fun getTransactions() = transactionQueries
-        .getTransactions { id, amount, dateTime, type, category, description, originId ->
+        .getTransactions { id, amount, dateTime, type, category, description, originId, recurringRuleSyncId, recurringOccurrenceDate ->
             TransactionDomainModel(
                 id = id,
                 amount = amount,
@@ -160,7 +164,9 @@ internal class DB(driver: SqlDriver) {
                 type = type,
                 category = category,
                 description = description,
-                originId = originId
+                originId = originId,
+                recurringRuleSyncId = recurringRuleSyncId,
+                recurringOccurrenceDate = recurringOccurrenceDate?.parseDayMonthYear()
             )
         }
 
@@ -199,19 +205,77 @@ internal class DB(driver: SqlDriver) {
             syncId = generateSyncId(),
             version = nextVersion(),
             originId = ensureDeviceId(),
-            isDeleted = 0
+            isDeleted = 0,
+            lastMaterializedOn = null
         )
     }
 
-    internal suspend fun setRecurringTransactionPaused(id: Long, paused: Boolean): Long =
-        database.transactionWithResult {
-            recurringQueries.setRecurringPaused(
-                isPaused = if (paused) 1 else 0,
-                version = nextVersion(),
-                id = id,
-                originId = ensureDeviceId()
-            )
+    /**
+     * Pauses or resumes a rule. Resuming normally jumps the cursor to the day before [today], so
+     * occurrences missed while paused are skipped and only today/future dates are generated; pass
+     * [catchUpMissed] to keep the old cursor and backfill them on the next materialization.
+     */
+    internal suspend fun setRecurringTransactionPaused(
+        id: Long,
+        paused: Boolean,
+        catchUpMissed: Boolean = false,
+        today: LocalDate = currentLocalDate()
+    ): Long = database.transactionWithResult {
+        val originId = ensureDeviceId()
+        val existing = recurringQueries
+            .getRecurringTransactionById(id = id, mapper = ::toRecurringDomainModel)
+            .executeAsOneOrNull()
+        if (existing == null || existing.originId != originId) return@transactionWithResult 0L
+
+        val newCursor = when {
+            paused || catchUpMissed -> existing.lastMaterializedOn
+            else -> latestCursor(existing.lastMaterializedOn, today.minus(1, DateTimeUnit.DAY))
         }
+        recurringQueries.setRecurringPaused(
+            isPaused = if (paused) 1 else 0,
+            lastMaterializedOn = newCursor?.toDayMonthYearString(),
+            version = nextVersion(),
+            id = id,
+            originId = originId
+        )
+    }
+
+    /**
+     * Edits a rule owned by this device. Already generated transactions are never rewritten and
+     * the cursor moves past today so the changed amount/schedule applies to future occurrences.
+     */
+    internal suspend fun editRecurringTransaction(
+        id: Long,
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?,
+        today: LocalDate = currentLocalDate()
+    ): Long = database.transactionWithResult {
+        val originId = ensureDeviceId()
+        val existing = recurringQueries
+            .getRecurringTransactionById(id = id, mapper = ::toRecurringDomainModel)
+            .executeAsOneOrNull()
+        if (existing == null || existing.originId != originId) return@transactionWithResult 0L
+
+        val newCursor = latestCursor(existing.lastMaterializedOn, today.minus(1, DateTimeUnit.DAY))
+        recurringQueries.editRecurringTransaction(
+            amount = amount,
+            type = type,
+            category = category,
+            description = description,
+            frequency = frequency,
+            startDate = startDate.toDayMonthYearString(),
+            endDate = endDate?.toDayMonthYearString(),
+            lastMaterializedOn = newCursor.toDayMonthYearString(),
+            version = nextVersion(),
+            id = id,
+            originId = originId
+        )
+    }
 
     internal suspend fun deleteRecurringTransaction(id: Long): Long = database.transactionWithResult {
         recurringQueries.softDeleteRecurringTransaction(
@@ -220,6 +284,63 @@ internal class DB(driver: SqlDriver) {
             originId = ensureDeviceId()
         )
     }
+
+    /** Undoes [deleteRecurringTransaction] for a rule this device authored. */
+    internal suspend fun restoreRecurringTransaction(id: Long): Long = database.transactionWithResult {
+        recurringQueries.restoreRecurringTransaction(
+            id = id,
+            version = nextVersion(),
+            originId = ensureDeviceId()
+        )
+    }
+
+    /**
+     * Soft-deletes a generated transaction and the recurring rule that produced it, so its series
+     * stops without touching past occurrences. Returns the number of transaction rows deleted.
+     */
+    internal suspend fun deleteRecurringTransactionAndFuture(transactionId: Long): Long =
+        database.transactionWithResult {
+            val originId = ensureDeviceId()
+            val transaction = transactionQueries
+                .getTransaction(id = transactionId) { id, amount, dateTime, type, category, description, rowOriginId, recurringRuleSyncId, recurringOccurrenceDate ->
+                    TransactionDomainModel(
+                        id = id,
+                        amount = amount,
+                        dateTime = dateTime,
+                        type = type,
+                        category = category,
+                        description = description,
+                        originId = rowOriginId,
+                        recurringRuleSyncId = recurringRuleSyncId,
+                        recurringOccurrenceDate = recurringOccurrenceDate?.parseDayMonthYear()
+                    )
+                }
+                .executeAsOneOrNull()
+                ?: return@transactionWithResult 0L
+            if (transaction.originId != originId) return@transactionWithResult 0L
+
+            val deleted = transactionQueries.softDeleteTransaction(
+                id = transactionId,
+                version = nextVersion(),
+                originId = originId
+            )
+            val ruleSyncId = transaction.recurringRuleSyncId
+            if (ruleSyncId != null) {
+                val ruleId = recurringQueries.getRecurringBySyncId(
+                    syncId = ruleSyncId
+                ) { id, _, _, _, _, _, _, _, _, _, _, ruleOriginId, isDeleted, _ ->
+                    if (isDeleted == 0L && ruleOriginId == originId) id else -1L
+                }.executeAsOneOrNull()
+                if (ruleId != null && ruleId > 0) {
+                    recurringQueries.softDeleteRecurringTransaction(
+                        id = ruleId,
+                        version = nextVersion(),
+                        originId = originId
+                    )
+                }
+            }
+            deleted
+        }
 
     /**
      * Adds one ordinary transaction for every occurrence that is due on or before [today].
@@ -236,7 +357,7 @@ internal class DB(driver: SqlDriver) {
         val originId = ensureDeviceId()
         val rules = recurringQueries.getActiveAuthoredRecurringTransactions(
             originId = originId
-        ) { id, amount, type, category, description, frequency, startDate, endDate, syncId, ruleOriginId ->
+        ) { id, amount, type, category, description, frequency, startDate, endDate, syncId, ruleOriginId, lastMaterializedOn ->
             RecurringRuleToMaterialize(
                 syncId = syncId,
                 rule = RecurringTransactionDomainModel(
@@ -249,7 +370,9 @@ internal class DB(driver: SqlDriver) {
                     startDate = startDate.parseDayMonthYear(),
                     endDate = endDate?.parseDayMonthYear(),
                     isPaused = false,
-                    originId = ruleOriginId
+                    originId = ruleOriginId,
+                    syncId = syncId,
+                    lastMaterializedOn = lastMaterializedOn?.parseDayMonthYear()
                 )
             )
         }.executeAsList()
@@ -257,8 +380,10 @@ internal class DB(driver: SqlDriver) {
         var generated = 0
         rules.forEach { entry ->
             var startIndex = 0
+            var lastProcessed: LocalDate? = null
             while (true) {
-                val occurrences = entry.rule.occurrencesUntil(
+                val occurrences = entry.rule.occurrencesAfter(
+                    after = entry.rule.lastMaterializedOn,
                     until = today,
                     startIndex = startIndex,
                     limit = DefaultOccurrenceLimit
@@ -284,14 +409,26 @@ internal class DB(driver: SqlDriver) {
                             syncId = occurrenceSyncId,
                             version = nextVersion(),
                             originId = originId,
-                            isDeleted = 0
+                            isDeleted = 0,
+                            recurringRuleSyncId = entry.syncId,
+                            recurringOccurrenceDate = occurrence.toDayMonthYearString()
                         )
                         generated++
                     }
                 }
 
+                lastProcessed = occurrences.last()
                 startIndex += occurrences.size
                 if (occurrences.size < DefaultOccurrenceLimit) break
+            }
+
+            if (lastProcessed != null) {
+                recurringQueries.updateRecurringMaterializedCursor(
+                    lastMaterializedOn = lastProcessed.toDayMonthYearString(),
+                    version = nextVersion(),
+                    id = entry.rule.id,
+                    originId = originId
+                )
             }
         }
         generated
@@ -328,7 +465,9 @@ internal class DB(driver: SqlDriver) {
             syncId = generateSyncId(),
             version = nextVersion(),
             originId = originId,
-            isDeleted = 0
+            isDeleted = 0,
+            recurringRuleSyncId = null,
+            recurringOccurrenceDate = null
         )
     }
 
@@ -390,7 +529,9 @@ internal class DB(driver: SqlDriver) {
                         syncId = generateSyncId(),
                         version = nextVersion(),
                         originId = originId,
-                        isDeleted = 0
+                        isDeleted = 0,
+                        recurringRuleSyncId = null,
+                        recurringOccurrenceDate = null
                     )
                     imported++
                 }
@@ -410,6 +551,52 @@ internal class DB(driver: SqlDriver) {
             originId = ensureDeviceId()
         )
     }
+
+    /** Undoes a single soft delete (or a skipped recurring occurrence). */
+    internal suspend fun restoreTransaction(id: Long): Long = database.transactionWithResult {
+        transactionQueries.restoreTransaction(
+            id = id,
+            version = nextVersion(),
+            originId = ensureDeviceId()
+        )
+    }
+
+    /**
+     * Undoes [deleteRecurringTransactionAndFuture]: restores the deleted occurrence and, when it
+     * was still deleted by that action, the recurring rule that produced it.
+     */
+    internal suspend fun restoreRecurringTransactionAndFuture(transactionId: Long): Long =
+        database.transactionWithResult {
+            val originId = ensureDeviceId()
+            val link = transactionQueries.getDeletedTransactionLink(id = transactionId) { rowOriginId, ruleSyncId ->
+                rowOriginId to ruleSyncId
+            }.executeAsOneOrNull() ?: return@transactionWithResult 0L
+            if (link.first != originId) return@transactionWithResult 0L
+
+            val restored = transactionQueries.restoreTransaction(
+                id = transactionId,
+                version = nextVersion(),
+                originId = originId
+            )
+            if (restored == 0L) return@transactionWithResult 0L
+
+            val ruleSyncId = link.second
+            if (ruleSyncId != null) {
+                val ruleId = recurringQueries.getRecurringBySyncId(
+                    syncId = ruleSyncId
+                ) { id, _, _, _, _, _, _, _, _, _, _, ruleOriginId, isDeleted, _ ->
+                    if (isDeleted == 1L && ruleOriginId == originId) id else -1L
+                }.executeAsOneOrNull()
+                if (ruleId != null && ruleId > 0) {
+                    recurringQueries.restoreRecurringTransaction(
+                        id = ruleId,
+                        version = nextVersion(),
+                        originId = originId
+                    )
+                }
+            }
+            restored
+        }
 
     /**
      * The records to hand to another device.
@@ -542,7 +729,9 @@ internal class DB(driver: SqlDriver) {
                         syncId = stored.syncId,
                         version = stored.version,
                         originId = stored.originId,
-                        isDeleted = stored.isDeleted.asFlag()
+                        isDeleted = stored.isDeleted.asFlag(),
+                        recurringRuleSyncId = stored.recurringRuleSyncId,
+                        recurringOccurrenceDate = stored.recurringOccurrenceDate
                     )
                     inserted++
                 }
@@ -557,7 +746,9 @@ internal class DB(driver: SqlDriver) {
                         version = stored.version,
                         originId = stored.originId,
                         isDeleted = stored.isDeleted.asFlag(),
-                        syncId = stored.syncId
+                        syncId = stored.syncId,
+                        recurringRuleSyncId = stored.recurringRuleSyncId,
+                        recurringOccurrenceDate = stored.recurringOccurrenceDate
                     )
                     updated++
                 }
@@ -627,7 +818,8 @@ internal class DB(driver: SqlDriver) {
                         syncId = stored.syncId,
                         version = stored.version,
                         originId = stored.originId,
-                        isDeleted = stored.isDeleted.asFlag()
+                        isDeleted = stored.isDeleted.asFlag(),
+                        lastMaterializedOn = stored.lastMaterializedOn
                     )
                     recurringInserted++
                 }
@@ -645,7 +837,8 @@ internal class DB(driver: SqlDriver) {
                         version = stored.version,
                         originId = stored.originId,
                         isDeleted = stored.isDeleted.asFlag(),
-                        syncId = stored.syncId
+                        syncId = stored.syncId,
+                        lastMaterializedOn = stored.lastMaterializedOn
                     )
                     recurringUpdated++
                 }
@@ -769,7 +962,9 @@ internal class DB(driver: SqlDriver) {
         description = description,
         version = version,
         originId = originId,
-        isDeleted = isDeleted != 0L
+        isDeleted = isDeleted != 0L,
+        recurringRuleSyncId = recurringRuleSyncId,
+        recurringOccurrenceDate = recurringOccurrenceDate
     )
 
     // Query mappers rather than inline lambdas: the live and backup exports share them, and both
@@ -785,7 +980,9 @@ internal class DB(driver: SqlDriver) {
         syncId: String,
         version: Long,
         originId: String,
-        isDeleted: Long
+        isDeleted: Long,
+        recurringRuleSyncId: String?,
+        recurringOccurrenceDate: String?
     ) = SyncedTransaction(
         syncId = syncId,
         amount = amount,
@@ -795,7 +992,9 @@ internal class DB(driver: SqlDriver) {
         description = description,
         version = version,
         originId = originId,
-        isDeleted = isDeleted != 0L
+        isDeleted = isDeleted != 0L,
+        recurringRuleSyncId = recurringRuleSyncId,
+        recurringOccurrenceDate = recurringOccurrenceDate
     )
 
     private fun toSyncedBudgetRow(
@@ -823,7 +1022,8 @@ internal class DB(driver: SqlDriver) {
         syncId: String,
         version: Long,
         originId: String,
-        isDeleted: Long
+        isDeleted: Long,
+        lastMaterializedOn: String?
     ) = SyncedRecurringTransaction(
         syncId = syncId,
         amount = amount,
@@ -836,7 +1036,8 @@ internal class DB(driver: SqlDriver) {
         isPaused = isPaused != 0L,
         version = version,
         originId = originId,
-        isDeleted = isDeleted != 0L
+        isDeleted = isDeleted != 0L,
+        lastMaterializedOn = lastMaterializedOn
     )
 
     private fun toRecurringDomainModel(
@@ -849,7 +1050,9 @@ internal class DB(driver: SqlDriver) {
         startDate: String,
         endDate: String?,
         isPaused: Long,
-        originId: String
+        originId: String,
+        lastMaterializedOn: String?,
+        syncId: String
     ) = RecurringTransactionDomainModel(
         id = id,
         amount = amount,
@@ -860,7 +1063,9 @@ internal class DB(driver: SqlDriver) {
         startDate = startDate.parseDayMonthYear(),
         endDate = endDate?.parseDayMonthYear(),
         isPaused = isPaused != 0L,
-        originId = originId
+        originId = originId,
+        syncId = syncId,
+        lastMaterializedOn = lastMaterializedOn?.parseDayMonthYear()
     )
 
     private fun recurringOccurrenceSyncId(ruleSyncId: String, date: LocalDate): String =
@@ -870,6 +1075,9 @@ internal class DB(driver: SqlDriver) {
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
     private fun Boolean.asFlag(): Long = if (this) 1L else 0L
+
+    private fun latestCursor(current: LocalDate?, candidate: LocalDate): LocalDate =
+        if (current != null && current > candidate) current else candidate
 
     private data class RecurringRuleToMaterialize(
         val syncId: String,

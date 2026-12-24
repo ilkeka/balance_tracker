@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,14 +78,19 @@ import me.ilker.balance_tracker.resources.category
 import me.ilker.balance_tracker.resources.description
 import me.ilker.balance_tracker.resources.expense
 import me.ilker.balance_tracker.resources.income
+import me.ilker.balance_tracker.resources.recurring_add
+import me.ilker.balance_tracker.resources.recurring_edit_future_note
+import me.ilker.balance_tracker.resources.recurring_edit_title
 import me.ilker.balance_tracker.resources.recurring_end_date
 import me.ilker.balance_tracker.resources.recurring_end_date_invalid
 import me.ilker.balance_tracker.resources.recurring_end_date_none
 import me.ilker.balance_tracker.resources.recurring_frequency
 import me.ilker.balance_tracker.resources.recurring_new_title
 import me.ilker.balance_tracker.resources.recurring_start_date
+import me.ilker.balance_tracker.resources.save
 import me.ilker.balance_tracker.resources.transaction_type
 import me.ilker.balance_tracker.sdk.RecurringFrequency
+import me.ilker.balance_tracker.sdk.RecurringTransactionDomainModel
 import me.ilker.balance_tracker.sdk.TransactionCategory
 import me.ilker.balance_tracker.sdk.TransactionType
 import me.ilker.balance_tracker.sdk.availableCategories
@@ -92,7 +99,9 @@ import me.ilker.balance_tracker.sdk.getValueForComposableUI
 import me.ilker.balance_tracker.sdk.toDayMonthYearString
 import me.ilker.balance_tracker.sdk.withFallbackFor
 import me.ilker.core.extensions.round
+import me.ilker.core.extensions.toHumanReadableValue
 import me.ilker.transaction.common.CardPadding
+import me.ilker.transaction.common.CardShape
 import me.ilker.transaction.common.CardSpacing
 import me.ilker.transaction.common.CategoryChips
 import me.ilker.transaction.common.CustomCategoryDialog
@@ -107,6 +116,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 private const val CategorySectionIndex = 5
+private const val CategorySectionIndexWithNote = 6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,27 +135,118 @@ internal fun AddRecurringInitialView(
     ) -> Unit,
     onBack: () -> Unit
 ) {
-    val amountInputState = rememberTextFieldState()
+    RecurringTransactionFormView(
+        title = stringResource(Res.string.recurring_new_title),
+        submitLabel = stringResource(Res.string.add),
+        submitIcon = Icons.Rounded.Add,
+        snackbarHostState = snackbarHostState,
+        isSubmitting = isSubmitting,
+        customCategories = customCategories,
+        initialRule = null,
+        showFutureNote = false,
+        onSubmit = onAdd,
+        onBack = onBack
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditRecurringInitialView(
+    rule: RecurringTransactionDomainModel,
+    snackbarHostState: SnackbarHostState,
+    isSubmitting: Boolean,
+    customCategories: List<TransactionCategory.Custom>,
+    onSave: (
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ) -> Unit,
+    onBack: () -> Unit
+) {
+    RecurringTransactionFormView(
+        title = stringResource(Res.string.recurring_edit_title),
+        submitLabel = stringResource(Res.string.save),
+        submitIcon = Icons.Rounded.Done,
+        snackbarHostState = snackbarHostState,
+        isSubmitting = isSubmitting,
+        customCategories = customCategories,
+        initialRule = rule,
+        showFutureNote = true,
+        onSubmit = onSave,
+        onBack = onBack
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecurringTransactionFormView(
+    title: String,
+    submitLabel: String,
+    submitIcon: ImageVector,
+    snackbarHostState: SnackbarHostState,
+    isSubmitting: Boolean,
+    customCategories: List<TransactionCategory.Custom>,
+    initialRule: RecurringTransactionDomainModel?,
+    showFutureNote: Boolean,
+    onSubmit: (
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ) -> Unit,
+    onBack: () -> Unit
+) {
+    val amountInputState = rememberTextFieldState(
+        initialText = initialRule?.amount?.toHumanReadableValue().orEmpty()
+    )
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val categoryState: MutableState<TransactionCategory> = remember { mutableStateOf(TransactionCategory.Predefined.Other) }
-    val typeState: MutableState<TransactionType> = remember { mutableStateOf(TransactionType.Expense) }
-    val frequencyState: MutableState<RecurringFrequency> = remember { mutableStateOf(RecurringFrequency.Monthly) }
-    val descriptionState = rememberTextFieldState()
+    val categoryState: MutableState<TransactionCategory> = remember(initialRule?.id) {
+        mutableStateOf(initialRule?.category ?: TransactionCategory.Predefined.Other)
+    }
+    val typeState: MutableState<TransactionType> = remember(initialRule?.id) {
+        mutableStateOf(initialRule?.type ?: TransactionType.Expense)
+    }
+    val frequencyState: MutableState<RecurringFrequency> = remember(initialRule?.id) {
+        mutableStateOf(initialRule?.frequency ?: RecurringFrequency.Monthly)
+    }
+    val descriptionState = rememberTextFieldState(
+        initialText = initialRule?.description.orEmpty()
+    )
     var expandStartDate by remember { mutableStateOf(false) }
     var expandEndDate by remember { mutableStateOf(false) }
     var expandCategory by remember { mutableStateOf(false) }
     var showCustomCategoryDialog by remember { mutableStateOf(false) }
-    val todayMillis = remember {
-        Clock.System.now()
+
+    val initialStartMillis = remember(initialRule?.id) {
+        val today = Clock.System.now()
             .toLocalDateTime(TimeZone.currentSystemDefault())
             .date
+        (initialRule?.startDate ?: today)
             .atStartOfDayIn(TimeZone.UTC)
             .toEpochMilliseconds()
     }
-    var startDateMillis by rememberSaveable { mutableLongStateOf(todayMillis) }
-    var endDateMillis by rememberSaveable { mutableLongStateOf(todayMillis) }
-    var hasEndDate by rememberSaveable { mutableStateOf(false) }
+    val initialEndMillis = remember(initialRule?.id) {
+        val initialStartDate = initialRule?.startDate
+            ?: Clock.System.now()
+                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .date
+        (initialRule?.endDate ?: initialStartDate)
+            .atStartOfDayIn(TimeZone.UTC)
+            .toEpochMilliseconds()
+    }
+    var startDateMillis by rememberSaveable(initialRule?.id) { mutableLongStateOf(initialStartMillis) }
+    var endDateMillis by rememberSaveable(initialRule?.id) { mutableLongStateOf(initialEndMillis) }
+    var hasEndDate by rememberSaveable(initialRule?.id) {
+        mutableStateOf(initialRule?.endDate != null)
+    }
     val startDatePickerState = rememberDatePickerState(initialSelectedDateMillis = startDateMillis)
     val endDatePickerState = rememberDatePickerState(initialSelectedDateMillis = endDateMillis)
 
@@ -185,6 +286,12 @@ internal fun AddRecurringInitialView(
         }
     }
 
+    val categorySectionIndex = if (showFutureNote) {
+        CategorySectionIndexWithNote
+    } else {
+        CategorySectionIndex
+    }
+
     Scaffold(
         modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -193,7 +300,7 @@ internal fun AddRecurringInitialView(
         },
         topBar = {
             TransactionTopBar(
-                title = stringResource(Res.string.recurring_new_title),
+                title = title,
                 onBack = onBack
             )
         },
@@ -204,7 +311,7 @@ internal fun AddRecurringInitialView(
                     .padding(horizontal = ScreenPadding, vertical = CardPadding),
                 onClick = {
                     amountInputState.text.toString().toDoubleOrNull()?.round(2)?.let { amount ->
-                        onAdd(
+                        onSubmit(
                             amount,
                             typeState.value,
                             categoryState.value,
@@ -226,14 +333,14 @@ internal fun AddRecurringInitialView(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = submitIcon,
                             contentDescription = null
                         )
                     }
 
                     Spacer(Modifier.width(8.dp))
 
-                    Text(stringResource(Res.string.add))
+                    Text(submitLabel)
                 }
             )
         }
@@ -251,6 +358,23 @@ internal fun AddRecurringInitialView(
             ),
             verticalArrangement = Arrangement.spacedBy(CardSpacing)
         ) {
+            if (showFutureNote) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CardShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.recurring_edit_future_note),
+                            modifier = Modifier.padding(CardPadding),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+
             item {
                 FormCard {
                     FormLabel(text = stringResource(Res.string.transaction_type))
@@ -491,7 +615,7 @@ internal fun AddRecurringInitialView(
                             expandCategory = !expandCategory
                             if (expandCategory) {
                                 coroutineScope.launch {
-                                    listState.animateScrollToItem(CategorySectionIndex)
+                                    listState.animateScrollToItem(categorySectionIndex)
                                 }
                             }
                         }

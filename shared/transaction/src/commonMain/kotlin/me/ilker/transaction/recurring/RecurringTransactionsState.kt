@@ -15,7 +15,9 @@ sealed interface RecurringTransactionsState : State {
             /** False when the rule was authored on the paired device. */
             val isOwned: Boolean,
             /** Next scheduled date, or null while paused or after the rule has ended. */
-            val nextOccurrence: LocalDate?
+            val nextOccurrence: LocalDate?,
+            /** True when pausing skipped at least one occurrence that could still be caught up. */
+            val hasMissedOccurrences: Boolean = false
         )
     }
 }

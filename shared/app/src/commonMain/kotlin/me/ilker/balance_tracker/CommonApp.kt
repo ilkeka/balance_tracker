@@ -71,12 +71,25 @@ import me.ilker.transaction.recurring.AddRecurringIntent
 import me.ilker.transaction.recurring.AddRecurringScreen
 import me.ilker.transaction.recurring.AddRecurringSideEffect
 import me.ilker.transaction.recurring.AddRecurringState
+import me.ilker.transaction.recurring.EditRecurringIntent
+import me.ilker.transaction.recurring.EditRecurringScreen
+import me.ilker.transaction.recurring.EditRecurringSideEffect
+import me.ilker.transaction.recurring.EditRecurringState
 import me.ilker.transaction.recurring.RecurringTransactionsIntent
 import me.ilker.transaction.recurring.RecurringTransactionsScreen
+import me.ilker.transaction.recurring.RecurringTransactionsSideEffect
 import me.ilker.transaction.recurring.RecurringTransactionsState
+import me.ilker.transaction.recurring.details.RecurringRuleDetailsIntent
+import me.ilker.transaction.recurring.details.RecurringRuleDetailsScreen
+import me.ilker.transaction.recurring.details.RecurringRuleDetailsSideEffect
+import me.ilker.transaction.recurring.details.RecurringRuleDetailsState
+import me.ilker.transaction.recurring.details.manager.RecurringRuleDetailsManager
 import me.ilker.transaction.recurring.manager.AddRecurringManager
+import me.ilker.transaction.recurring.manager.EditRecurringManager
 import me.ilker.transaction.recurring.manager.RecurringTransactionsManager
 import me.ilker.transaction.recurring.navigation.AddRecurringTransaction
+import me.ilker.transaction.recurring.navigation.EditRecurringTransaction
+import me.ilker.transaction.recurring.navigation.RecurringRuleDetails
 import me.ilker.transaction.recurring.navigation.RecurringTransactions
 import me.ilker.transaction.search.SearchIntent
 import me.ilker.transaction.search.SearchManager
@@ -185,15 +198,110 @@ fun CommonApp() {
                     }
                     val state: State<RecurringTransactionsState> =
                         manager.state.collectAsStateWithLifecycle()
+                    val sideEffects: Flow<RecurringTransactionsSideEffect> =
+                        manager.sideEffect.receiveAsFlow()
 
                     RecurringTransactionsScreen(
                         state = state,
+                        sideEffects = sideEffects,
                         onAdd = { navController.navigate(AddRecurringTransaction) },
-                        onSetPaused = { id, paused ->
-                            manager.sendIntent(RecurringTransactionsIntent.SetPaused(id = id, paused = paused))
+                        onOpenRule = { syncId ->
+                            navController.navigate(RecurringRuleDetails(syncId = syncId))
+                        },
+                        onEdit = { id ->
+                            navController.navigate(EditRecurringTransaction(id = id))
+                        },
+                        onSetPaused = { id, paused, catchUpMissed ->
+                            manager.sendIntent(
+                                RecurringTransactionsIntent.SetPaused(
+                                    id = id,
+                                    paused = paused,
+                                    catchUpMissed = catchUpMissed
+                                )
+                            )
                         },
                         onDelete = { id ->
                             manager.sendIntent(RecurringTransactionsIntent.Delete(id = id))
+                        },
+                        onUndoDelete = { id ->
+                            manager.sendIntent(RecurringTransactionsIntent.UndoDelete(id = id))
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<RecurringRuleDetails> { navBackStackEntry ->
+                    val route = navBackStackEntry.toRoute<RecurringRuleDetails>()
+                    val manager = rememberManager(
+                        entry = navBackStackEntry,
+                        store = managerStore
+                    ) {
+                        RecurringRuleDetailsManager(
+                            syncId = route.syncId,
+                            sdk = sdk
+                        )
+                    }
+                    val state: State<RecurringRuleDetailsState> =
+                        manager.state.collectAsStateWithLifecycle()
+                    val sideEffects: Flow<RecurringRuleDetailsSideEffect> =
+                        manager.sideEffect.receiveAsFlow()
+
+                    RecurringRuleDetailsScreen(
+                        state = state,
+                        sideEffects = sideEffects,
+                        onSetPaused = { id, paused, catchUpMissed ->
+                            manager.sendIntent(
+                                RecurringRuleDetailsIntent.SetPaused(
+                                    id = id,
+                                    paused = paused,
+                                    catchUpMissed = catchUpMissed
+                                )
+                            )
+                        },
+                        onEdit = { id ->
+                            navController.navigate(EditRecurringTransaction(id = id))
+                        },
+                        onDelete = { id ->
+                            manager.sendIntent(RecurringRuleDetailsIntent.Delete(id = id))
+                        },
+                        onUndoDelete = { id ->
+                            manager.sendIntent(RecurringRuleDetailsIntent.UndoDelete(id = id))
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<EditRecurringTransaction> { navBackStackEntry ->
+                    val route = navBackStackEntry.toRoute<EditRecurringTransaction>()
+                    val manager = rememberManager(
+                        entry = navBackStackEntry,
+                        store = managerStore
+                    ) {
+                        EditRecurringManager(
+                            id = route.id,
+                            sdk = sdk
+                        )
+                    }
+                    val state: State<EditRecurringState> =
+                        manager.state.collectAsStateWithLifecycle()
+                    val sideEffects: Flow<EditRecurringSideEffect> =
+                        manager.sideEffect.receiveAsFlow()
+
+                    EditRecurringScreen(
+                        state = state,
+                        sideEffects = sideEffects,
+                        onEdit = { amount, type, category, description, frequency, startDate, endDate ->
+                            manager.sendIntent(
+                                EditRecurringIntent.Edit(
+                                    amount = amount,
+                                    type = type,
+                                    category = category,
+                                    description = description,
+                                    frequency = frequency,
+                                    startDate = startDate,
+                                    endDate = endDate
+                                )
+                            )
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -348,6 +456,14 @@ fun CommonApp() {
                         sideEffects = sideEffects,
                         onEdit = { id -> navController.navigate(EditTransaction(id = id)) },
                         onEditClicked = { id -> manager.sendIntent(TransactionDetailsIntent.EditTransaction(id = id)) },
+                        onSkipOccurrence = { manager.sendIntent(TransactionDetailsIntent.SkipOccurrence) },
+                        onDeleteRecurringSeries = {
+                            manager.sendIntent(TransactionDetailsIntent.DeleteRecurringSeries)
+                        },
+                        onUndoDelete = { manager.sendIntent(TransactionDetailsIntent.UndoDelete) },
+                        onViewRule = { syncId ->
+                            navController.navigate(RecurringRuleDetails(syncId = syncId))
+                        },
                         onDelete = { manager.sendIntent(TransactionDetailsIntent.DeleteTransaction) },
                         onBack = { navController.popBackStack() }
                     )

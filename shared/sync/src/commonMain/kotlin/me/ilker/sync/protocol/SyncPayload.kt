@@ -76,7 +76,7 @@ private val RecurringListSerializer = ListSerializer(SyncedRecurringTransactionD
 internal object SyncPayloadCodec {
     /** Bumped when the sealed payload gains fields, so older builds fail loudly instead of silently
      * dropping the new data. */
-    const val Version: Int = 3
+    const val Version: Int = 4
 
     private val json = Json {
         encodeDefaults = true
@@ -184,7 +184,8 @@ internal data class SyncedRecurringTransactionDto(
     val isPaused: Boolean,
     val version: Long,
     val originId: String,
-    val isDeleted: Boolean
+    val isDeleted: Boolean,
+    val lastMaterializedOn: String? = null
 )
 
 internal fun SyncedRecurringTransaction.toDto() = SyncedRecurringTransactionDto(
@@ -199,7 +200,8 @@ internal fun SyncedRecurringTransaction.toDto() = SyncedRecurringTransactionDto(
     isPaused = isPaused,
     version = version,
     originId = originId,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    lastMaterializedOn = lastMaterializedOn
 )
 
 internal fun SyncedRecurringTransactionDto.toSynced() = SyncedRecurringTransaction(
@@ -214,5 +216,6 @@ internal fun SyncedRecurringTransactionDto.toSynced() = SyncedRecurringTransacti
     isPaused = isPaused,
     version = version,
     originId = originId,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    lastMaterializedOn = lastMaterializedOn
 )

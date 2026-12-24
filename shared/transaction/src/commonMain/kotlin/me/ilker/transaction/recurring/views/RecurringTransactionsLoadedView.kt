@@ -1,7 +1,9 @@
 package me.ilker.transaction.recurring.views
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,9 +18,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,10 +30,16 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,14 +47,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.ilker.balance_tracker.resources.Res
+import me.ilker.balance_tracker.resources.cancel
 import me.ilker.balance_tracker.resources.delete
+import me.ilker.balance_tracker.resources.edit
 import me.ilker.balance_tracker.resources.recurring_add
+import me.ilker.balance_tracker.resources.recurring_catch_up
+import me.ilker.balance_tracker.resources.recurring_delete_confirm_message
+import me.ilker.balance_tracker.resources.recurring_delete_confirm_title
 import me.ilker.balance_tracker.resources.recurring_empty_description
 import me.ilker.balance_tracker.resources.recurring_empty_title
 import me.ilker.balance_tracker.resources.recurring_next
 import me.ilker.balance_tracker.resources.recurring_no_upcoming
-import me.ilker.balance_tracker.resources.recurring_paused
 import me.ilker.balance_tracker.resources.recurring_pause
+import me.ilker.balance_tracker.resources.recurring_paused
 import me.ilker.balance_tracker.resources.recurring_read_only_note
 import me.ilker.balance_tracker.resources.recurring_resume
 import me.ilker.balance_tracker.resources.recurring_title
@@ -65,11 +80,16 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun RecurringTransactionsLoadedView(
     state: RecurringTransactionsState.Loaded,
+    snackbarHostState: SnackbarHostState,
     onAdd: () -> Unit,
-    onSetPaused: (id: Long, paused: Boolean) -> Unit,
+    onOpenRule: (syncId: String) -> Unit,
+    onEdit: (id: Long) -> Unit,
+    onSetPaused: (id: Long, paused: Boolean, catchUpMissed: Boolean) -> Unit,
     onDelete: (id: Long) -> Unit,
     onBack: () -> Unit
 ) {
+    var pendingDelete by remember { mutableStateOf<RecurringTransactionsState.Loaded.RuleUiModel?>(null) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -78,6 +98,7 @@ internal fun RecurringTransactionsLoadedView(
                 onBack = onBack
             )
         },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAdd,
@@ -120,19 +141,53 @@ internal fun RecurringTransactionsLoadedView(
             ) { item ->
                 RecurringRuleCard(
                     item = item,
+                    onOpenRule = onOpenRule,
+                    onEdit = onEdit,
                     onSetPaused = onSetPaused,
-                    onDelete = onDelete
+                    onDeleteRequested = { pendingDelete = item }
                 )
             }
         }
+    }
+
+    pendingDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = {
+                Text(text = stringResource(Res.string.recurring_delete_confirm_title))
+            },
+            text = {
+                Text(text = stringResource(Res.string.recurring_delete_confirm_message))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDelete(item.rule.id)
+                    }
+                ) {
+                    Text(
+                        text = stringResource(Res.string.delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(text = stringResource(Res.string.cancel))
+                }
+            }
+        )
     }
 }
 
 @Composable
 private fun RecurringRuleCard(
     item: RecurringTransactionsState.Loaded.RuleUiModel,
-    onSetPaused: (id: Long, paused: Boolean) -> Unit,
-    onDelete: (id: Long) -> Unit
+    onOpenRule: (syncId: String) -> Unit,
+    onEdit: (id: Long) -> Unit,
+    onSetPaused: (id: Long, paused: Boolean, catchUpMissed: Boolean) -> Unit,
+    onDeleteRequested: () -> Unit
 ) {
     val rule = item.rule
     val isExpense = rule.type == TransactionType.Expense
@@ -154,7 +209,9 @@ private fun RecurringRuleCard(
     val signedAmount = (if (isExpense) "-" else "+") + rule.amount.toHumanReadableValue()
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenRule(rule.syncId) },
         shape = CardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -244,13 +301,23 @@ private fun RecurringRuleCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    TextButton(onClick = { onEdit(rule.id) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = stringResource(Res.string.edit))
+                    }
+
                     TextButton(
-                        onClick = { onSetPaused(rule.id, !rule.isPaused) }
+                        onClick = { onSetPaused(rule.id, !rule.isPaused, false) }
                     ) {
                         Icon(
                             imageVector = if (rule.isPaused) {
@@ -273,9 +340,21 @@ private fun RecurringRuleCard(
                         )
                     }
 
-                    TextButton(
-                        onClick = { onDelete(rule.id) }
-                    ) {
+                    if (rule.isPaused && item.hasMissedOccurrences) {
+                        TextButton(
+                            onClick = { onSetPaused(rule.id, false, true) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = stringResource(Res.string.recurring_catch_up))
+                        }
+                    }
+
+                    TextButton(onClick = onDeleteRequested) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
                             contentDescription = null,
@@ -356,4 +435,3 @@ private fun EmptyRecurringContent(
         }
     }
 }
-

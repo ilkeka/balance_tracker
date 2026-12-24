@@ -15,33 +15,46 @@ CREATE TABLE RecurringTransaction (
     syncId TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 0,
     originId TEXT NOT NULL,
-    isDeleted INTEGER NOT NULL DEFAULT 0
+    isDeleted INTEGER NOT NULL DEFAULT 0,
+    lastMaterializedOn TEXT
 );
 
 CREATE UNIQUE INDEX idx_recurring_sync_id ON RecurringTransaction(syncId);
 
 getRecurringTransactions:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId, lastMaterializedOn, syncId
 FROM RecurringTransaction
 WHERE isDeleted = 0;
 
 getRecurringTransactionById:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, originId, lastMaterializedOn, syncId
 FROM RecurringTransaction
 WHERE id = ? AND isDeleted = 0;
 
 getActiveAuthoredRecurringTransactions:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, syncId, originId
+SELECT id, amount, type, category, description, frequency, startDate, endDate, syncId, originId, lastMaterializedOn
 FROM RecurringTransaction
 WHERE isDeleted = 0 AND isPaused = 0 AND originId = :originId;
 
 insertRecurringTransaction:
-INSERT INTO RecurringTransaction(amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted)
-VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO RecurringTransaction(amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted, lastMaterializedOn)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 setRecurringPaused:
 UPDATE RecurringTransaction
-SET isPaused = :isPaused, version = :version
+SET isPaused = :isPaused, lastMaterializedOn = :lastMaterializedOn, version = :version
+WHERE id = :id AND originId = :originId AND isDeleted = 0;
+
+editRecurringTransaction:
+UPDATE RecurringTransaction
+SET amount = :amount, type = :type, category = :category, description = :description,
+    frequency = :frequency, startDate = :startDate, endDate = :endDate,
+    lastMaterializedOn = :lastMaterializedOn, version = :version
+WHERE id = :id AND originId = :originId AND isDeleted = 0;
+
+updateRecurringMaterializedCursor:
+UPDATE RecurringTransaction
+SET lastMaterializedOn = :lastMaterializedOn, version = :version
 WHERE id = :id AND originId = :originId AND isDeleted = 0;
 
 softDeleteRecurringTransaction:
@@ -49,17 +62,22 @@ UPDATE RecurringTransaction
 SET isDeleted = 1, version = :version
 WHERE id = :id AND originId = :originId;
 
+restoreRecurringTransaction:
+UPDATE RecurringTransaction
+SET isDeleted = 0, version = :version
+WHERE id = :id AND originId = :originId AND isDeleted = 1;
+
 getRecurringBySyncId:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted, lastMaterializedOn
 FROM RecurringTransaction
 WHERE syncId = ?;
 
 getAllSyncedRecurringTransactions:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted, lastMaterializedOn
 FROM RecurringTransaction;
 
 getSyncedRecurringTransactionsSince:
-SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted
+SELECT id, amount, type, category, description, frequency, startDate, endDate, isPaused, syncId, version, originId, isDeleted, lastMaterializedOn
 FROM RecurringTransaction
 WHERE originId = :originId
   AND (:sinceVersion = 0 OR version > :sinceVersion);
@@ -68,5 +86,6 @@ updateSyncedRecurringTransaction:
 UPDATE RecurringTransaction
 SET amount = :amount, type = :type, category = :category, description = :description,
     frequency = :frequency, startDate = :startDate, endDate = :endDate, isPaused = :isPaused,
-    version = :version, originId = :originId, isDeleted = :isDeleted
+    version = :version, originId = :originId, isDeleted = :isDeleted,
+    lastMaterializedOn = :lastMaterializedOn
 WHERE syncId = :syncId;

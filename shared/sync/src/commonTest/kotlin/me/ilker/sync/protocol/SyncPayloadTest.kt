@@ -190,6 +190,23 @@ class SyncPayloadCodecTest {
     }
 
     @Test
+    fun generatedTransactionRuleLinksRoundTrip() = runTestCompat {
+        val secret = randomBytes(32)
+        val linked = record("rule-1-2026-01-31", 2, "device-a").copy(
+            recurringRuleSyncId = "rule-1",
+            recurringOccurrenceDate = "31/01/2026"
+        )
+        val snapshot = SyncSnapshot(deviceId = "device-a", transactions = listOf(linked))
+
+        val opened = SyncPayloadCodec.open(
+            secret = secret,
+            sealed = SyncPayloadCodec.seal(secret, snapshot)
+        )
+
+        assertEquals(listOf(linked), opened.transactions)
+    }
+
+    @Test
     fun recurringRulesRoundTripAndAreSigned() = runTestCompat {
         val secret = randomBytes(32)
         val rule = SyncedRecurringTransaction(
@@ -204,7 +221,8 @@ class SyncPayloadCodecTest {
             isPaused = false,
             version = 4,
             originId = "device-a",
-            isDeleted = false
+            isDeleted = false,
+            lastMaterializedOn = "31/01/2026"
         )
         val snapshot = SyncSnapshot(
             deviceId = "device-a",

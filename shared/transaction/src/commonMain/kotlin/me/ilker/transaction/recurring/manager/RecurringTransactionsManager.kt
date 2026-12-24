@@ -5,16 +5,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import me.ilker.balance_tracker.resources.Res
+import me.ilker.balance_tracker.resources.recurring_deleted_feedback
+import me.ilker.balance_tracker.resources.recurring_restored_feedback
 import me.ilker.balance_tracker.sdk.BalanceTrackerSDK
 import me.ilker.balance_tracker.sdk.RecurringTransactionDomainModel
+import me.ilker.balance_tracker.sdk.hasMissedOccurrencesBefore
 import me.ilker.balance_tracker.sdk.nextOccurrenceOnOrAfter
 import me.ilker.core.Manager
 import me.ilker.core.ManagerLifecycleEvent
 import me.ilker.transaction.recurring.RecurringTransactionsIntent
 import me.ilker.transaction.recurring.RecurringTransactionsSideEffect
 import me.ilker.transaction.recurring.RecurringTransactionsState
+import org.jetbrains.compose.resources.getString
 import kotlin.time.Clock
 
 class RecurringTransactionsManager(
@@ -54,11 +61,42 @@ class RecurringTransactionsManager(
     override fun sendIntent(intent: RecurringTransactionsIntent) {
         when (intent) {
             is RecurringTransactionsIntent.SetPaused -> scope.launch {
-                runCatching { sdk.setRecurringTransactionPaused(id = intent.id, paused = intent.paused) }
+                runCatching {
+                    sdk.setRecurringTransactionPaused(
+                        id = intent.id,
+                        paused = intent.paused,
+                        catchUpMissed = intent.catchUpMissed
+                    )
+                }
             }
 
             is RecurringTransactionsIntent.Delete -> scope.launch {
-                runCatching { sdk.deleteRecurringTransaction(id = intent.id) }
+                runCatching {
+                    sdk.deleteRecurringTransaction(id = intent.id)
+                }.onSuccess { changed ->
+                    if (changed > 0) {
+                        sideEffect.trySend(
+                            RecurringTransactionsSideEffect.Deleted(
+                                id = intent.id,
+                                text = getString(Res.string.recurring_deleted_feedback)
+                            )
+                        )
+                    }
+                }
+            }
+
+            is RecurringTransactionsIntent.UndoDelete -> scope.launch {
+                runCatching {
+                    sdk.restoreRecurringTransaction(id = intent.id)
+                }.onSuccess { changed ->
+                    if (changed > 0) {
+                        sideEffect.trySend(
+                            RecurringTransactionsSideEffect.Restored(
+                                text = getString(Res.string.recurring_restored_feedback)
+                            )
+                        )
+                    }
+                }
             }
         }
     }
@@ -73,14 +111,18 @@ class RecurringTransactionsManager(
         managerState.value = RecurringTransactionsState.Loaded(
             rules = rules
                 .map { rule ->
+                    val nextFrom = rule.lastMaterializedOn?.let { cursor ->
+                        maxOf(today, cursor.plus(1, DateTimeUnit.DAY))
+                    } ?: today
                     RecurringTransactionsState.Loaded.RuleUiModel(
                         rule = rule,
                         isOwned = rule.originId == deviceId,
                         nextOccurrence = if (rule.isPaused) {
                             null
                         } else {
-                            rule.nextOccurrenceOnOrAfter(today)
-                        }
+                            rule.nextOccurrenceOnOrAfter(nextFrom)
+                        },
+                        hasMissedOccurrences = rule.isPaused && rule.hasMissedOccurrencesBefore(today)
                     )
                 }
                 .sortedWith(

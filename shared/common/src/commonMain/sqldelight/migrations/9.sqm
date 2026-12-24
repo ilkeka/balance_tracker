@@ -1,0 +1,3 @@
+ALTER TABLE Transactions ADD COLUMN recurringRuleSyncId TEXT;
+ALTER TABLE Transactions ADD COLUMN recurringOccurrenceDate TEXT;
+ALTER TABLE RecurringTransaction ADD COLUMN lastMaterializedOn TEXT;

@@ -98,6 +98,8 @@ internal class BalanceTrackerSDKImpl(
 
     override suspend fun deleteTransaction(id: Long) = database.deleteTransaction(id = id)
 
+    override suspend fun restoreTransaction(id: Long) = database.restoreTransaction(id = id)
+
     override suspend fun addRecurringTransaction(
         amount: Double,
         type: TransactionType,
@@ -120,11 +122,57 @@ internal class BalanceTrackerSDKImpl(
         return id
     }
 
-    override suspend fun setRecurringTransactionPaused(id: Long, paused: Boolean): Long =
-        database.setRecurringTransactionPaused(id = id, paused = paused)
+    override suspend fun editRecurringTransaction(
+        id: Long,
+        amount: Double,
+        type: TransactionType,
+        category: TransactionCategory,
+        description: String?,
+        frequency: RecurringFrequency,
+        startDate: LocalDate,
+        endDate: LocalDate?
+    ): Long {
+        val changed = database.editRecurringTransaction(
+            id = id,
+            amount = amount,
+            type = type,
+            category = category,
+            description = description,
+            frequency = frequency,
+            startDate = startDate,
+            endDate = endDate
+        )
+        if (changed > 0) database.materializeRecurringTransactions()
+        return changed
+    }
+
+    override suspend fun setRecurringTransactionPaused(
+        id: Long,
+        paused: Boolean,
+        catchUpMissed: Boolean
+    ): Long {
+        val changed = database.setRecurringTransactionPaused(
+            id = id,
+            paused = paused,
+            catchUpMissed = catchUpMissed
+        )
+        if (!paused && changed > 0) {
+            database.materializeRecurringTransactions()
+        }
+        return changed
+    }
 
     override suspend fun deleteRecurringTransaction(id: Long): Long =
         database.deleteRecurringTransaction(id = id)
+
+    override suspend fun restoreRecurringTransaction(id: Long): Long =
+        database.restoreRecurringTransaction(id = id)
+
+    override suspend fun deleteRecurringTransactionAndFuture(transactionId: Long): Long =
+        database.deleteRecurringTransactionAndFuture(transactionId = transactionId)
+
+    override suspend fun restoreRecurringTransactionAndFuture(transactionId: Long): Long =
+        database.restoreRecurringTransactionAndFuture(transactionId = transactionId)
 
     override suspend fun materializeRecurringTransactions(): Int =
         database.materializeRecurringTransactions()
