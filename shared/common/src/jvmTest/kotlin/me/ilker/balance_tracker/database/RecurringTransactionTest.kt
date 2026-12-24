@@ -178,6 +178,33 @@ class RecurringTransactionTest {
     }
 
     @Test
+    fun undoingASkippedOccurrenceRestoresItWithoutDuplicatingIt() = runTest {
+        val db = inMemoryDb()
+        addMonthlyRule(db)
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        val january = db.getTransactions().executeAsList().single()
+
+        db.deleteTransaction(id = january.id)
+        assertTrue(db.getTransactions().executeAsList().isEmpty())
+
+        assertEquals(1L, db.restoreTransaction(id = january.id))
+
+        val restored = db.getTransactions().executeAsList().single()
+        assertEquals(january.id, restored.id)
+        assertEquals("31/01/2026", restored.dateTime)
+        assertEquals(january.recurringRuleSyncId, restored.recurringRuleSyncId)
+        assertEquals(january.recurringOccurrenceDate, restored.recurringOccurrenceDate)
+
+        // Restoring an already live row is a no-op, and the next pass only adds February.
+        assertEquals(0L, db.restoreTransaction(id = january.id))
+        assertEquals(1, db.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        assertEquals(
+            setOf("31/01/2026", "28/02/2026"),
+            db.getTransactions().executeAsList().map { it.dateTime }.toSet()
+        )
+    }
+
+    @Test
     fun deletingThisAndFutureRemovesTheOccurrenceAndStopsTheRule() = runTest {
         val db = inMemoryDb()
         addMonthlyRule(db)
@@ -244,6 +271,70 @@ class RecurringTransactionTest {
 
         // The author generates as usual, and those rows sync like any other transaction.
         assertEquals(3, owner.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
+    }
+
+    @Test
+    fun liveSyncCarriesMaterializationCursorAndGeneratedTransactionLinks() = runTest {
+        val owner = inMemoryDb()
+        val peer = inMemoryDb()
+        addMonthlyRule(owner)
+        assertEquals(2, owner.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+
+        val live = owner.exportSnapshot(mode = SnapshotMode.Live)
+        val exportedRule = live.recurring.single()
+        assertEquals("28/02/2026", exportedRule.lastMaterializedOn)
+        assertEquals(2, live.transactions.size)
+        assertTrue(live.transactions.all { it.recurringRuleSyncId == exportedRule.syncId })
+        assertEquals(
+            setOf("31/01/2026", "28/02/2026"),
+            live.transactions.map { it.recurringOccurrenceDate }.toSet()
+        )
+
+        val merged = assertIs<SyncImportResult.Merged>(
+            peer.importSnapshot(remote = live, mode = SnapshotMode.Live)
+        )
+        assertEquals(2, merged.stats.inserted)
+        assertEquals(1, merged.stats.recurringInserted)
+
+        val peerRule = peer.getRecurringTransactions().executeAsList().single()
+        assertEquals(LocalDate(2026, 2, 28), peerRule.lastMaterializedOn)
+        val peerTransactions = peer.getTransactions().executeAsList()
+        assertEquals(2, peerTransactions.size)
+        assertTrue(peerTransactions.all { it.recurringRuleSyncId == exportedRule.syncId })
+        assertEquals(
+            setOf(LocalDate(2026, 1, 31), LocalDate(2026, 2, 28)),
+            peerTransactions.map { it.recurringOccurrenceDate }.toSet()
+        )
+
+        // The synced cursor is preserved, but only the owner is allowed to materialize the rule.
+        assertEquals(0, peer.materializeRecurringTransactions(today = LocalDate(2026, 3, 31)))
+    }
+
+    @Test
+    fun backupRestoreKeepsCursorLinksAndContinuesMaterializing() = runTest {
+        val original = inMemoryDb()
+        addMonthlyRule(original)
+        assertEquals(1, original.materializeRecurringTransactions(today = LocalDate(2026, 1, 31)))
+        val backup = original.exportSnapshot(mode = SnapshotMode.Backup)
+
+        val restored = inMemoryDb()
+        assertIs<SyncImportResult.Merged>(
+            restored.importSnapshot(remote = backup, mode = SnapshotMode.Backup)
+        )
+
+        val rule = restored.getRecurringTransactions().executeAsList().single()
+        assertEquals(restored.deviceId(), rule.originId)
+        assertEquals(LocalDate(2026, 1, 31), rule.lastMaterializedOn)
+        val restoredTransaction = restored.getTransactions().executeAsList().single()
+        assertEquals(rule.syncId, restoredTransaction.recurringRuleSyncId)
+        assertEquals(LocalDate(2026, 1, 31), restoredTransaction.recurringOccurrenceDate)
+
+        // The cursor survives the backup, so only February is generated after restoring.
+        assertEquals(1, restored.materializeRecurringTransactions(today = LocalDate(2026, 2, 28)))
+        assertEquals(
+            setOf(LocalDate(2026, 1, 31), LocalDate(2026, 2, 28)),
+            restored.getTransactions().executeAsList().map { it.recurringOccurrenceDate }.toSet()
+        )
     }
 
     @Test
