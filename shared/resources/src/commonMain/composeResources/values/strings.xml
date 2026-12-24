@@ -107,6 +107,7 @@
     <string name="recurring_delete_series_confirm_title">Delete this and future occurrences?</string>
     <string name="recurring_deleted_feedback">Recurring transaction deleted</string>
     <string name="recurring_detail_title">Recurring transaction</string>
+    <string name="recurring_due_today_hint">Added to today's transactions. Tap to review your recurring rules.</string>
     <string name="recurring_edit_future_note">Changes apply to future occurrences. Transactions already created stay untouched.</string>
     <string name="recurring_edit_title">Edit recurring transaction</string>
     <string name="recurring_edited_feedback">Recurring transaction updated</string>
@@ -225,6 +226,10 @@
     <string name="transaction_type">Transaction type</string>
     <string name="transactions">Transactions</string>
     <string name="undo">Undo</string>
+    <plurals name="recurring_due_today">
+        <item quantity="one">%1$d recurring transaction due today</item>
+        <item quantity="other">%1$d recurring transactions due today</item>
+    </plurals>
     <plurals name="search_results">
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>

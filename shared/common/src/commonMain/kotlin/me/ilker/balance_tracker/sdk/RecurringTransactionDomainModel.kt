@@ -137,6 +137,30 @@ fun RecurringTransactionDomainModel.nextOccurrenceOnOrAfter(from: LocalDate): Lo
 }
 
 /**
+ * Active rules that already produced a live transaction for [today].
+ *
+ * A skipped occurrence is no longer live, paused and ended rules do not run, and a rule received
+ * from another device only counts once its generated row has arrived. Callers can use this for a
+ * due-today reminder that always matches what is actually in the ledger.
+ */
+fun recurringDueToday(
+    rules: List<RecurringTransactionDomainModel>,
+    transactions: List<TransactionDomainModel>,
+    today: LocalDate
+): List<RecurringTransactionDomainModel> {
+    val generatedRuleIds = transactions
+        .asSequence()
+        .filter { transaction -> transaction.recurringOccurrenceDate == today }
+        .mapNotNull { transaction -> transaction.recurringRuleSyncId }
+        .toSet()
+    return rules.filter { rule ->
+        !rule.isPaused &&
+            rule.syncId in generatedRuleIds &&
+            rule.nextOccurrenceOnOrAfter(today) == today
+    }
+}
+
+/**
  * Index of the first occurrence strictly after [after].
  *
  * Occurrence dates are strictly increasing, so a binary search over the possible index range does

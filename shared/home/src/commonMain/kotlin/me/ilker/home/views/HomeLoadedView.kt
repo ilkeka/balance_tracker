@@ -23,10 +23,12 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +76,9 @@ import me.ilker.balance_tracker.resources.next_month
 import me.ilker.balance_tracker.resources.next_year
 import me.ilker.balance_tracker.resources.previous_month
 import me.ilker.balance_tracker.resources.previous_year
+import me.ilker.balance_tracker.resources.recurring_due_today
+import me.ilker.balance_tracker.resources.recurring_due_today_hint
+import me.ilker.balance_tracker.resources.recurring_title
 import me.ilker.balance_tracker.resources.see_all
 import me.ilker.balance_tracker.resources.select_month
 import me.ilker.balance_tracker.resources.transactions
@@ -84,6 +89,7 @@ import me.ilker.balance_tracker.sdk.getIcon
 import me.ilker.balance_tracker.sdk.getValueForComposableUI
 import me.ilker.core.extensions.toHumanReadableValue
 import me.ilker.home.HomeState
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -95,6 +101,7 @@ internal fun HomeLoadedView(
     add: () -> Unit,
     onTransactionsClicked: () -> Unit,
     onClick: (id: Long) -> Unit,
+    onDueRecurringClick: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit = {}
 ) {
@@ -146,6 +153,16 @@ internal fun HomeLoadedView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (state.dueRecurringToday.isNotEmpty()) {
+                    item(key = "due_recurring_today") {
+                        RecurringDueTodayBanner(
+                            count = state.dueRecurringToday.size,
+                            onClick = onDueRecurringClick,
+                            modifier = Modifier.padding(horizontal = HomeScreenPadding)
+                        )
+                    }
+                }
+
                 item {
                     val currentBalance = balances.getOrNull(balancePagerState.currentPage)
                         ?: balances.last()
@@ -253,6 +270,81 @@ internal fun HomeLoadedView(
                     .padding(vertical = 8.dp),
                 onClick = add
             )
+    }
+}
+
+@Composable
+private fun RecurringDueTodayBanner(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                onClickLabel = stringResource(Res.string.recurring_title),
+                role = Role.Button,
+                onClick = onClick
+            ),
+        shape = HomeCardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.EventRepeat,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = pluralStringResource(
+                        Res.plurals.recurring_due_today,
+                        count,
+                        count
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Text(
+                    text = stringResource(Res.string.recurring_due_today_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
     }
 }
 

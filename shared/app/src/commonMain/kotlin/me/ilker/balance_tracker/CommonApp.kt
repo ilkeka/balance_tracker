@@ -170,6 +170,7 @@ fun CommonApp() {
                         add = { navController.navigate(AddTransaction) },
                         onTransactionsClicked = { navController.navigate(Transactions(yearMonth = state.value.selectedDate.yearMonth.toString())) },
                         onClick = { id -> navController.navigate(TransactionDetails(id = id)) },
+                        onDueRecurringClick = { navController.navigate(RecurringTransactions) },
                         onSearch = { navController.navigate(SearchTransactions) },
                         onSettings = { navController.navigate(Settings) },
                     )
