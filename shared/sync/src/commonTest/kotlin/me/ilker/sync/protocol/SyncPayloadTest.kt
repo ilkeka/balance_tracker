@@ -240,6 +240,53 @@ class SyncPayloadCodecTest {
             SyncPayloadCodec.open(secret, tampered)
         }
     }
+
+    @Test
+    fun payloadVersionFourCarriesRecurringCursorAndLinks() = runTestCompat {
+        assertEquals(4, SyncPayloadCodec.Version)
+
+        val secret = randomBytes(32)
+        val linked = record("rule-1-2026-01-31", 2, "device-a").copy(
+            recurringRuleSyncId = "rule-1",
+            recurringOccurrenceDate = "31/01/2026"
+        )
+        val rule = SyncedRecurringTransaction(
+            syncId = "rule-1",
+            amount = 850.0,
+            type = TransactionType.Expense,
+            category = TransactionCategory.Predefined.RentMortgage,
+            description = "Rent",
+            frequency = RecurringFrequency.Monthly,
+            startDate = "31/01/2026",
+            endDate = null,
+            isPaused = false,
+            version = 4,
+            originId = "device-a",
+            isDeleted = false,
+            lastMaterializedOn = "31/01/2026"
+        )
+        val snapshot = SyncSnapshot(
+            deviceId = "device-a",
+            transactions = listOf(linked),
+            recurring = listOf(rule)
+        )
+
+        val sealed = SyncPayloadCodec.seal(secret, snapshot)
+
+        assertTrue("\"protocolVersion\":4" in sealed)
+        assertTrue("\"lastMaterializedOn\":\"31/01/2026\"" in sealed)
+        assertTrue("\"recurringRuleSyncId\":\"rule-1\"" in sealed)
+        assertTrue("\"recurringOccurrenceDate\":\"31/01/2026\"" in sealed)
+
+        val opened = SyncPayloadCodec.open(secret, sealed)
+        assertEquals(listOf(linked), opened.transactions)
+        assertEquals(listOf(rule), opened.recurring)
+
+        val olderVersion = sealed.replace("\"protocolVersion\":4", "\"protocolVersion\":3")
+        assertFailsWith<SyncProtocolException.IncompatibleVersion> {
+            SyncPayloadCodec.open(secret, olderVersion)
+        }
+    }
 }
 
 class PairingCodeTest {
